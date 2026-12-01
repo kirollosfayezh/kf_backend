@@ -10,6 +10,7 @@ import { LeadModel } from "../models/lead.model.js";
 import { ChatThreadModel } from "../models/chat.model.js";
 import { ContactModel } from "../models/contact.model.js";
 import { addActivity, resolveContact } from "../shared/services/contacts.service.js";
+import { contactSourceOf } from "../shared/services/leads.service.js";
 
 async function main() {
   await connectDb();
@@ -23,7 +24,7 @@ async function main() {
       name: lead.name,
       company: lead.company,
       visitorId: lead.visitorId,
-      source: lead.source,
+      source: contactSourceOf(lead.source),
     });
     if (!resolved) continue;
     await LeadModel.updateOne({ _id: lead._id }, { $set: { contactId: resolved.contact.id } }).exec();

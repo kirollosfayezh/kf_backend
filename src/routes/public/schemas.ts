@@ -13,7 +13,7 @@ import { z } from "zod";
 const text = (field: string) => z.string({ error: `${field} must be text` }).nullish();
 
 export const leadBodySchema = z.object({
-  source: z.enum(["contact", "campaign"], { error: 'source must be "contact" or "campaign"' }),
+  source: z.enum(["contact", "campaign", "callback"], { error: 'source must be "contact", "campaign" or "callback"' }),
   name: text("name"),
   email: text("email"),
   phone: text("phone"),
@@ -21,6 +21,12 @@ export const leadBodySchema = z.object({
   projectType: text("projectType"),
   budget: text("budget"),
   message: text("message"),
+  // The short "call me back" form: where it was sent from, and the device's
+  // time zone so a number typed without a country code can be read.
+  page: text("page"),
+  lang: text("lang"),
+  topic: text("topic"),
+  timezone: text("timezone"),
   // The service keeps a string and silently drops anything else, so any value
   // is accepted here — a stale widget must never lose a lead over it.
   visitorId: z.unknown().optional(),

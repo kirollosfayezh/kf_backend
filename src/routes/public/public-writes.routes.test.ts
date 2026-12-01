@@ -55,7 +55,7 @@ test("POST /leads: a bad source is a 400 in the standard envelope and nothing is
   const api = await serveRouter(t, "/leads", publicLeadsRouter);
   const res = await api.post("/leads", { source: "chat", name: "A", email: "a@b.co", message: "m" });
   assert.equal(res.status, 400);
-  assert.deepEqual(res.body.errors, [{ code: "BAD_REQUEST", message: 'source must be "contact" or "campaign"' }]);
+  assert.deepEqual(res.body.errors, [{ code: "BAD_REQUEST", message: 'source must be "contact", "campaign" or "callback"' }]);
   assert.equal(store.leads.length, 0);
 });
 
@@ -64,7 +64,9 @@ test("POST /leads: the service's required-field messages still reach the form", 
   const api = await serveRouter(t, "/leads", publicLeadsRouter);
   const cases: [Record<string, unknown>, string][] = [
     [{ source: "contact", email: "a@b.co", message: "m" }, "Name is required"],
-    [{ source: "contact", name: "A", message: "m" }, "Email is required"],
+    [{ source: "contact", name: "A", message: "m" }, "Enter an email address or a phone number"],
+    // A number that cannot be dialled does not stand in for the email.
+    [{ source: "contact", name: "A", phone: "123", message: "m" }, "Enter an email address or a phone number"],
     [{ source: "contact", name: "A", email: "a@b.co", message: "   " }, "Message is required"],
   ];
   for (const [body, message] of cases) {
@@ -72,6 +74,58 @@ test("POST /leads: the service's required-field messages still reach the form", 
     assert.equal(res.status, 400);
     assert.equal(res.body.errors[0].message, message);
   }
+});
+
+test("POST /leads: the Contact form is accepted with a phone number and no email", async (t) => {
+  const store = installFakeRepos(t);
+  const api = await serveRouter(t, "/leads", publicLeadsRouter);
+  const res = await api.post("/leads", { source: "contact", name: "Mona", phone: "+20 101 234 5678", message: "A shop site" });
+  assert.equal(res.status, 201);
+  assert.equal(store.leads[0].email, undefined);
+  assert.equal(store.leads[0].phone, "+201012345678");
+});
+
+test("POST /leads: a call-back request needs only a number, read in the visitor's country", async (t) => {
+  const store = installFakeRepos(t);
+  const api = await serveRouter(t, "/leads", publicLeadsRouter);
+  const res = await api.post("/leads", {
+    source: "callback",
+    phone: "٠١٠١٢٣٤٥٦٧٨",
+    timezone: "Africa/Cairo",
+    page: "/ar/services/web-development?utm_term=x",
+    lang: "ar",
+    topic: "تصميم المواقع",
+    visitorId: "v-callback",
+  });
+  assert.equal(res.status, 201);
+  const lead = store.leads[0];
+  assert.equal(lead.source, "callback");
+  assert.equal(lead.phone, "+201012345678", "Arabic digits, national format, Egypt from the time zone");
+  assert.equal(lead.name, "+20 10 12345678", "no name typed: the number stands in for it");
+  assert.equal(lead.email, undefined);
+  assert.equal(lead.page, "/ar/services/web-development", "query string dropped");
+  assert.equal(lead.lang, "ar");
+  assert.equal(lead.message, "Call-back request: تصميم المواقع\nPage /ar/services/web-development · Language ar");
+  assert.equal(store.contacts.length, 1);
+  assert.deepEqual(store.contacts[0].sources, ["contact"], "filed with the other site forms");
+  assert.match(String(store.notifications[0].title), /^Call me back: \+20 10 12345678$/);
+});
+
+test("POST /leads: a call-back request keeps a typed name, and refuses a number that cannot be dialled", async (t) => {
+  const store = installFakeRepos(t);
+  const api = await serveRouter(t, "/leads", publicLeadsRouter);
+  const ok = await api.post("/leads", { source: "callback", name: "  Youssef ", phone: "+966 50 123 4567" });
+  assert.equal(ok.status, 201);
+  assert.equal(store.leads[0].name, "Youssef");
+  assert.equal(store.leads[0].phone, "+966501234567");
+  assert.equal(store.leads[0].message, "Call-back request");
+
+  for (const phone of [undefined, "", "12345", "not a number"]) {
+    const bad = await api.post("/leads", { source: "callback", name: "A", phone });
+    assert.equal(bad.status, 400);
+    assert.equal(bad.body.errors[0].code, "INVALID_PHONE");
+  }
+  assert.equal(store.leads.length, 1);
 });
 
 test("POST /leads: a CRM failure never costs the visitor their lead", async (t) => {

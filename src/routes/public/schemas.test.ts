@@ -64,7 +64,7 @@ test("lead schema: unknown keys are stripped, not rejected", () => {
 });
 
 test("lead schema: a missing or unknown source keeps the original error message", () => {
-  const message = 'source must be "contact" or "campaign"';
+  const message = 'source must be "contact", "campaign" or "callback"';
   assert.equal(rejection(leadBodySchema, {}), message);
   assert.equal(rejection(leadBodySchema, { source: "chat", name: "A" }), message);
   assert.equal(rejection(leadBodySchema, { source: "CONTACT" }), message);
@@ -76,7 +76,7 @@ test("lead schema: a non-string text field is a 400 (it used to crash `.trim()` 
 });
 
 test("parseBody: a missing, null or array body reads as {} — the old `req.body ?? {}`", () => {
-  const message = 'source must be "contact" or "campaign"';
+  const message = 'source must be "contact", "campaign" or "callback"';
   assert.equal(rejection(leadBodySchema, undefined), message);
   assert.equal(rejection(leadBodySchema, null), message);
   assert.equal(rejection(leadBodySchema, [{ source: "contact" }]), message);

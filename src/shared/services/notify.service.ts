@@ -8,6 +8,9 @@ import type { AdminNotification, NotificationType } from "../types/index.js";
  * live to every open dashboard (bell + browser notification), and sent to
  * Telegram when a bot is configured and that event is switched on.
  *
+ * `feed: false` sends to Telegram only — for site activity (visits, taps)
+ * that would bury the leads in the dashboard's bell.
+ *
  * Never throws. An alert that cannot be delivered must not fail the lead,
  * chat or booking that caused it.
  */
@@ -17,12 +20,16 @@ export async function notify(input: {
   body?: string;
   link?: string;
   contactId?: string;
+  feed?: boolean;
 }): Promise<void> {
   try {
-    const n: AdminNotification = { ...input, createdAt: new Date().toISOString() };
-    const saved = await repos.notifications.create(n);
-    emitToAdmins("admin:notification", saved);
-    await sendTelegram(input.type, input.title, input.body, input.link).catch((err) =>
+    const { feed = true, ...alert } = input;
+    if (feed) {
+      const n: AdminNotification = { ...alert, createdAt: new Date().toISOString() };
+      const saved = await repos.notifications.create(n);
+      emitToAdmins("admin:notification", saved);
+    }
+    await sendTelegram(alert.type, alert.title, alert.body, alert.link).catch((err) =>
       console.error("Telegram alert failed:", err instanceof Error ? err.message : err)
     );
   } catch (err) {
@@ -42,6 +49,8 @@ const ICON: Record<NotificationType, string> = {
   followup_due: "⏰",
   call_soon: "📞",
   newsletter: "📰",
+  visitor: "👤",
+  contact_tap: "📱",
   test: "🔔",
 };
 

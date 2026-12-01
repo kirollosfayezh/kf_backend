@@ -1,8 +1,9 @@
 import { repos } from "../../repositories/index.js";
 import { AppError } from "../errors/app-error.js";
 import { cleanTouch, countryFromTimezone, parseUserAgent } from "../tracking.js";
-import type { AnalyticsEvent, AnalyticsEventType, ConsentStatus, DeviceKind } from "../types/index.js";
+import type { AnalyticsEvent, AnalyticsEventType, ConsentStatus, DeviceKind, Visitor } from "../types/index.js";
 import type { VisitorTouch } from "../../repositories/mongo/crm.repo.js";
+import { alertTap, alertVisit, isNewVisit, tapTitle } from "./activity-alerts.service.js";
 
 const TYPES: AnalyticsEventType[] = ["pageview", "click", "conversion"];
 
@@ -63,6 +64,9 @@ export async function recordEvents(incoming: IncomingEvent[], context: { userAge
     return t;
   };
   let special = 0;
+  /** Visitors who started a session in this batch, and contact taps — for Telegram. */
+  const sessionStarts = new Set<string>();
+  const taps: { visitorId?: string; title: string; path: string; label: string }[] = [];
 
   for (const raw of incoming) {
     const clientTs = typeof raw.ts === "number" && Math.abs(now - raw.ts) < 60 * 60 * 1000 ? raw.ts : now;
@@ -76,6 +80,7 @@ export async function recordEvents(incoming: IncomingEvent[], context: { userAge
       t.country = countryFromTimezone(t.timezone);
       t.screen = clean(raw.screen, 20);
       t.lang = clean(raw.lang, 8) ?? t.lang;
+      sessionStarts.add(vid);
       special++;
       continue;
     }
@@ -118,10 +123,14 @@ export async function recordEvents(incoming: IncomingEvent[], context: { userAge
       t.lang = clean(raw.lang, 8) ?? t.lang;
     }
 
+    const label = clean(raw.label, 80);
+    const tap = type === "click" && !ua.bot ? tapTitle(label) : null;
+    if (tap && label) taps.push({ visitorId: vid, title: tap, path, label });
+
     events.push({
       type,
       path,
-      label: clean(raw.label, 80),
+      label,
       visitorId: vid,
       sessionId: clean(raw.sessionId, 64),
       referrer: clean(raw.referrer, 200),
@@ -134,9 +143,43 @@ export async function recordEvents(incoming: IncomingEvent[], context: { userAge
   }
 
   if (events.length === 0 && special === 0) throw AppError.badRequest("No valid events in batch");
+  // The profile as it was before this batch decides "new" vs "returning".
+  const before = new Map(
+    await Promise.all(
+      [...sessionStarts].map(async (vid) => [vid, await repos.visitors.get(vid).catch(() => null)] as const),
+    ),
+  );
   // Profiles are best effort: a failed upsert must not lose the events themselves.
   await Promise.all([...touches.values()].map((t) => repos.visitors.touch(t).catch((err) => console.error("visitor touch", err))));
+  // Telegram, after the response: a slow Bot API must never hold up the beacon.
+  void sendActivityAlerts(sessionStarts, before, touches, taps, now);
   return events.length ? repos.analytics.record(events) : 0;
+}
+
+async function sendActivityAlerts(
+  sessionStarts: Set<string>,
+  before: Map<string, Awaited<ReturnType<typeof repos.visitors.get>>>,
+  touches: Map<string, VisitorTouch>,
+  taps: { visitorId?: string; title: string; path: string; label: string }[],
+  now: number,
+): Promise<void> {
+  try {
+    for (const vid of sessionStarts) {
+      const prev = before.get(vid) ?? null;
+      if (!isNewVisit(prev, now)) continue;
+      const t = touches.get(vid);
+      await alertVisit({
+        visitor: { ...prev, ...t, device: (t?.device ?? prev?.device) as Visitor["device"], touch: t?.touch ?? prev?.lastTouch },
+        before: prev,
+      });
+    }
+    for (const tap of taps) {
+      const v = tap.visitorId ? await repos.visitors.get(tap.visitorId).catch(() => null) : null;
+      await alertTap(tap.title, tap.path, tap.label, v ? { ...v, touch: v.lastTouch } : null);
+    }
+  } catch (err) {
+    console.error("activity alerts", err);
+  }
 }
 
 export function getSummary(days: number) {

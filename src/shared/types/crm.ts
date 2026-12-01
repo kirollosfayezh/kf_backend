@@ -130,6 +130,10 @@ export type NotificationType =
   | "followup_due"
   | "call_soon"
   | "newsletter"
+  /** A new or returning visit — Telegram only. */
+  | "visitor"
+  /** A tap on WhatsApp, the phone number or the email address — Telegram only. */
+  | "contact_tap"
   | "test";
 
 export interface AdminNotification extends Record<string, unknown> {

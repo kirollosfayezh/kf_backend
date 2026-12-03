@@ -1,3 +1,4 @@
+import { _resetSpamTrap } from "../../shared/services/spam-trap.service.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { installFakeRepos } from "../../testing/fake-repos.js";
@@ -180,4 +181,84 @@ test("POST /newsletter: an unknown source falls back to footer", async (t) => {
   const api = await serveRouter(t, "/newsletter", publicNewsletterRouter);
   await api.post("/newsletter", { email: "a@example.com", source: "somewhere-else" });
   assert.equal(store.subscribers[0].source, "footer");
+});
+
+// --- What a stranger can make the lead endpoint do ---
+
+test("POST /leads: the answer says it arrived and nothing about the CRM", async (t) => {
+  const store = installFakeRepos(t);
+  const api = await serveRouter(t, "/leads", publicLeadsRouter);
+  const res = await api.post("/leads", { source: "contact", name: "A", email: "a@example.com", phone: "+201012345678", message: "hello" });
+  assert.equal(res.status, 201);
+  assert.deepEqual(res.body.data, { id: store.leads[0].id, status: "new" });
+  assert.equal(JSON.stringify(res.body).includes(String(store.contacts[0].id)), false, "no contact id: it would reveal who is already a customer");
+});
+
+test("POST /leads: the honeypot answers 201 and stores no lead; the bell keeps one line, a few an hour at most", async (t) => {
+  const store = installFakeRepos(t);
+  _resetSpamTrap();
+  const api = await serveRouter(t, "/leads", publicLeadsRouter);
+  const bot = { source: "contact", name: "Bot", email: "bot@example.com", message: "buy pills", website: "https://spam.example" };
+  const res = await api.post("/leads", bot);
+  assert.equal(res.status, 201);
+  assert.deepEqual(res.body.data, { id: "received", status: "new" });
+  assert.equal(store.leads.length, 0);
+  assert.equal(store.contacts.length, 0);
+  // Not a lead alert, and nothing a wave of bots can fill the bell with.
+  assert.deepEqual(store.notifications.map((n) => [n.type, n.title]), [["security", "Blocked as spam: contact form"]]);
+  assert.match(String(store.notifications[0].body), /^Bot — bot@example\.com\n/);
+  for (let i = 0; i < 20; i++) await api.post("/leads", bot);
+  assert.equal(store.notifications.length, 6);
+  assert.equal(store.leads.length, 0);
+  store.notifications.length = 0;
+  // A real browser sends the field empty, and that is a normal lead.
+  const real = await api.post("/leads", { source: "contact", name: "Real", email: "real@example.com", message: "hi", website: "" });
+  assert.equal(real.status, 201);
+  assert.equal(store.leads.length, 1);
+});
+
+test("POST /leads: oversized and malformed fields are refused or cut, never stored whole", async (t) => {
+  const store = installFakeRepos(t);
+  const api = await serveRouter(t, "/leads", publicLeadsRouter);
+  const base = { source: "contact", name: "A", email: "a@example.com", message: "m" };
+
+  const longMessage = await api.post("/leads", { ...base, message: "x".repeat(5001) });
+  assert.equal(longMessage.status, 400);
+  assert.match(longMessage.body.errors[0].message, /too long/);
+
+  for (const email of ["not-an-email", "a@b", `${"a".repeat(200)}@example.com`, "a@example.com?bcc=x%40evil.example", "a@example.com#x"]) {
+    const res = await api.post("/leads", { ...base, email });
+    assert.equal(res.status, 400, email);
+    assert.equal(res.body.errors[0].message, "Please check the email address.");
+  }
+  assert.equal(store.leads.length, 0);
+
+  const ok = await api.post("/leads", {
+    ...base,
+    message: "x".repeat(5000),
+    company: "c".repeat(1000),
+    projectType: "p".repeat(1000),
+    budget: "b".repeat(1000),
+    phone: "9".repeat(500),
+  });
+  assert.equal(ok.status, 201);
+  const lead = store.leads[0];
+  assert.equal(String(lead.company).length, 160);
+  assert.equal(String(lead.projectType).length, 80);
+  assert.equal(String(lead.budget).length, 80);
+  assert.ok(String(lead.phone).length <= 40);
+});
+
+test("POST /leads: objects where text belongs are a 400, not a database query", async (t) => {
+  const store = installFakeRepos(t);
+  const api = await serveRouter(t, "/leads", publicLeadsRouter);
+  for (const body of [
+    { source: "contact", name: { $ne: "" }, email: "a@example.com", message: "m" },
+    { source: "contact", name: "A", email: { $gt: "" }, message: "m" },
+    { source: "contact", name: "A", email: "a@example.com", message: ["m"] },
+    { source: { $ne: "x" }, name: "A", email: "a@example.com", message: "m" },
+  ]) {
+    assert.equal((await api.post("/leads", body)).status, 400);
+  }
+  assert.equal(store.leads.length, 0);
 });

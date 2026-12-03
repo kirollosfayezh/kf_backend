@@ -58,6 +58,10 @@ export class BookingRepository {
     return doc ? withId<Booking>(doc as never) : null;
   }
   /** Confirmed bookings overlapping a window — what makes a slot busy. */
+  /** Calls this number still has ahead of it. */
+  countUpcomingForPhone(phone: string, from: string): Promise<number> {
+    return BookingModel.countDocuments({ status: "confirmed", phone, start: { $gte: from } }).exec();
+  }
   async confirmedBetween(from: string, to: string): Promise<WithId<Booking>[]> {
     const docs = await BookingModel.find({ status: "confirmed", start: { $lt: to }, end: { $gt: from } }).lean().exec();
     return docs.map((d) => withId<Booking>(d as never));

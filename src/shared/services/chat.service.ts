@@ -3,17 +3,20 @@ import { emitToAdmins, emitToThread } from "../../realtime/io.js";
 import { randomUUID } from "node:crypto";
 import { AppError } from "../errors/app-error.js";
 import { normalizePhone } from "../phone.js";
+import { isVisitorId } from "../visitor-id.js";
 import { addActivity, resolveContact } from "./contacts.service.js";
 import { notify } from "./notify.service.js";
 import type { ChatSender } from "../types/index.js";
 
-/** Browser-minted ids are UUIDs or a short fallback — never anything this long. */
-function assertVisitorId(visitorId: unknown): string {
-  if (typeof visitorId !== "string" || !visitorId.trim() || visitorId.length > 100) {
-    throw AppError.badRequest("A visitor id is required.");
-  }
+/** A browser-made id (see `isVisitorId`); anything else is refused. */
+export function assertVisitorId(visitorId: unknown): string {
+  if (!isVisitorId(visitorId)) throw AppError.badRequest("A visitor id is required.");
   return visitorId;
 }
+
+const VISITOR_TEXT_MAX = 2000;
+const AGENT_TEXT_MAX = 5000;
+const short = (value: unknown, max: number) => (typeof value === "string" ? value.trim().slice(0, max) : "");
 
 export function listThreads() {
   return repos.chat.listThreads();
@@ -23,11 +26,14 @@ export function listMessages(visitorId: string) {
   return repos.chat.listMessages(visitorId);
 }
 
-export function openThread(visitorId: string, meta?: { name?: string; contact?: string }) {
-  if (meta && (meta.name || meta.contact)) {
-    return repos.chat.setVisitorMeta(visitorId, meta);
+export function openThread(visitorId: string, meta?: { name?: unknown; contact?: unknown }) {
+  const id = assertVisitorId(visitorId);
+  const name = short(meta?.name, 80);
+  const contact = short(meta?.contact, 120);
+  if (name || contact) {
+    return repos.chat.setVisitorMeta(id, { ...(name ? { name } : {}), ...(contact ? { contact } : {}) });
   }
-  return repos.chat.getOrCreateThread(visitorId);
+  return repos.chat.getOrCreateThread(id);
 }
 
 export function getThread(visitorId: string) {
@@ -35,19 +41,20 @@ export function getThread(visitorId: string) {
 }
 
 /**
- * Starts (or resumes) a chat from the widget's phone step.
+ * Starts a chat from the widget's phone step, or continues this browser's own.
  *
- * The phone is validated for its country and stored in E.164, and it — not the
- * browser — is what identifies a returning visitor: if that number already has
- * a thread, the visitor is moved back into it with its whole history, even on
- * a new phone or after clearing their browser. The response carries the
- * thread's `visitorId`, which the widget adopts as its own.
+ * The phone is validated for its country and stored in E.164. It says who to
+ * call back; it is **not** a key to a conversation. A phone number is not a
+ * secret — friends, colleagues and anyone holding a business card know it — so
+ * typing one never moves a browser into another browser's thread or returns
+ * its messages. The browser's own random `visitorId` is the only thing that
+ * opens a thread. A returning customer on a new device simply starts a new
+ * thread; the CRM files both under the same contact (matched by phone), so
+ * the team still sees one person with their whole history.
  *
- * Two edge cases decide what happens to the thread this browser already had:
- * - it has messages but no phone yet (a chat from before phones were required):
- *   those messages are folded into the phone's thread, so nothing is lost;
- * - it belongs to a *different* phone (a shared computer): it is left alone
- *   and the new number gets a thread of its own.
+ * One edge case: this browser's thread already belongs to a *different* phone
+ * (a shared computer). That thread is left alone and the new number gets a
+ * thread of its own.
  */
 export async function startSession(input: {
   visitorId: unknown;
@@ -67,27 +74,18 @@ export async function startSession(input: {
     repos.chat.findLatestByPhone(phone.e164),
   ]);
 
-  let targetId: string;
-  let mergedFrom: string | undefined;
-  if (existing) {
-    targetId = existing.visitorId;
-    if (current && current.visitorId !== existing.visitorId && !current.phone) {
-      await repos.chat.mergeThreads(current.visitorId, existing.visitorId);
-      mergedFrom = current.visitorId;
-    }
-  } else if (current?.phone && current.phone !== phone.e164) {
-    targetId = randomUUID();
-  } else {
-    targetId = visitorId;
-  }
+  const sharedBrowser = !!current?.phone && current.phone !== phone.e164;
+  const targetId = sharedBrowser ? randomUUID() : visitorId;
+  /** True only when this browser's own thread already had this number. */
+  const resumed = !!current?.phone && current.phone === phone.e164;
 
   const thread = await repos.chat.setPhone(targetId, phone.e164, phone.country, name || undefined);
   const messages = await repos.chat.listMessages(targetId);
 
-  emitToAdmins("chat:thread-updated", { thread, mergedFrom });
+  emitToAdmins("chat:thread-updated", { thread });
 
-  // File the person in the CRM, with both browsers: the thread's, and the one
-  // they are on now (different when they resumed from another device).
+  // File the person in the CRM under their phone, with both ids: the thread's,
+  // and this browser's (they differ on a shared computer).
   try {
     const resolved = await resolveContact({
       phone: phone.e164,
@@ -111,14 +109,17 @@ export async function startSession(input: {
   return {
     thread,
     messages,
-    /** True when an earlier conversation was found under this number. */
-    resumed: !!existing,
+    /** True when this browser already had a conversation under this number. */
+    resumed,
     phone: { e164: phone.e164, country: phone.country, international: phone.international },
   };
 }
 
-export async function sendMessage(visitorId: string, from: ChatSender, text: string) {
-  if (!text?.trim()) throw AppError.badRequest("Message text is required");
+export async function sendMessage(visitorId: string, from: ChatSender, text: unknown) {
+  if (typeof text !== "string" || !text.trim()) throw AppError.badRequest("Message text is required");
+  if (text.trim().length > (from === "visitor" ? VISITOR_TEXT_MAX : AGENT_TEXT_MAX)) {
+    throw AppError.badRequest("That message is too long. Please send it in shorter parts.");
+  }
 
   // A visitor must have given a valid phone first — it is how the team follows
   // up, and how the visitor gets this conversation back later.

@@ -3,6 +3,7 @@ import { asyncHandler } from "../../shared/http/async-handler.js";
 import { ok } from "../../shared/http/api-response.js";
 import { getInsights, getSummary, resetAnalytics } from "../../shared/services/analytics.service.js";
 import { getAdsSetup, rotateAdsKey, searchTermsReport } from "../../shared/services/ads.service.js";
+import type { AuthedRequest } from "../../shared/middleware/auth.js";
 
 export const adminAnalyticsRouter = Router();
 
@@ -48,11 +49,11 @@ adminAnalyticsRouter.post(
 /**
  * Wipes every analytics event and visitor profile, so the numbers start from
  * zero (early traffic was the owner and test data). Irreversible; the body
- * must carry { confirm: "RESET" }.
+ * must carry { confirm: "RESET", currentPassword }.
  */
 adminAnalyticsRouter.post(
   "/reset",
   asyncHandler(async (req, res) => {
-    ok(res, await resetAnalytics(req.body?.confirm));
+    ok(res, await resetAnalytics(req.body?.confirm, (req as AuthedRequest).admin!.sub, req.body?.currentPassword));
   })
 );

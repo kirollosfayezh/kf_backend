@@ -12,11 +12,11 @@ import { AnalyticsRepository } from "./mongo/analytics.repo.js";
 import { ArticleImportRepository } from "./mongo/article-import.repo.js";
 import { ArticleTranslationRepository } from "./mongo/article-translation.repo.js";
 import { AdsRepository } from "./mongo/ads.repo.js";
+import { AdminUserRepository } from "./mongo/admin-user.repo.js";
 import { LeadModel } from "../models/lead.model.js";
 import { contentModels } from "../models/content.model.js";
 import { SettingsModel } from "../models/settings.model.js";
 import { MediaModel } from "../models/media.model.js";
-import { AdminUserModel } from "../models/admin-user.model.js";
 import type { Repository, SingletonRepository } from "./types.js";
 import type {
   Lead,
@@ -24,7 +24,6 @@ import type {
   ContentCollection,
   SiteSettings,
   MediaItem,
-  AdminUser,
 } from "../shared/types/index.js";
 
 /**
@@ -81,7 +80,7 @@ const defaultSettings: SiteSettings = {
 export const repos = {
   leads: new MongoRepository<Lead>(LeadModel) as Repository<Lead>,
   media: new MongoRepository<MediaItem>(MediaModel) as Repository<MediaItem>,
-  adminUsers: new MongoRepository<AdminUser>(AdminUserModel) as Repository<AdminUser>,
+  adminUsers: new AdminUserRepository(),
   content: contentRepos,
   settings: new MongoSingletonRepository<SiteSettings>(
     SettingsModel,

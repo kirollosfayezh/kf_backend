@@ -32,5 +32,5 @@ adminNotificationsRouter.post("/check", asyncHandler(async (_req, res) => ok(res
 
 export const adminCrmSettingsRouter = Router();
 adminCrmSettingsRouter.get("/", asyncHandler(async (_req, res) => ok(res, await getCrmSettings())));
-adminCrmSettingsRouter.patch("/", asyncHandler(async (req, res) => ok(res, await updateCrmSettings(req.body ?? {}))));
+adminCrmSettingsRouter.patch("/", asyncHandler(async (req: AuthedRequest, res) => ok(res, await updateCrmSettings(req.body ?? {}, req.admin?.sub))));
 adminCrmSettingsRouter.post("/telegram/test", asyncHandler(async (_req, res) => ok(res, await testTelegram())));

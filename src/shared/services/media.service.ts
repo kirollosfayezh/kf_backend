@@ -7,6 +7,7 @@ import sharp from "sharp";
 import { S3Client, PutObjectCommand, DeleteObjectCommand, GetObjectCommand } from "@aws-sdk/client-s3";
 import { env, r2Enabled } from "../../config/env.js";
 import { repos } from "../../repositories/index.js";
+import { AppError } from "../errors/app-error.js";
 import type { MediaItem } from "../types/index.js";
 
 const LOCAL_UPLOAD_DIR = path.resolve("uploads");
@@ -87,16 +88,65 @@ export async function optimizeImage(buffer: Buffer, contentType: string): Promis
   }
 }
 
+/**
+ * The stored file's extension, chosen by its type — never taken from the
+ * uploaded file's own name, which is whatever the sender says it is
+ * (`photo.png.html`). SVG is absent on purpose: it can carry script.
+ */
+const EXT_BY_TYPE: Record<string, string> = {
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+  "image/gif": "gif",
+  "image/avif": "avif",
+  "video/mp4": "mp4",
+  "application/pdf": "pdf",
+};
+
+const ascii = (buffer: Buffer, start: number, end: number) => buffer.subarray(start, end).toString("latin1");
+
+/**
+ * Do the first bytes agree with the declared type? The browser's `Content-Type`
+ * on an upload is a claim; this is the cheap check that an "image/png" is not
+ * an HTML page with a friendly label.
+ */
+export function matchesDeclaredType(buffer: Buffer, contentType: string): boolean {
+  if (buffer.length < 12) return false;
+  switch (contentType) {
+    case "image/jpeg":
+      return buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+    case "image/png":
+      return buffer[0] === 0x89 && ascii(buffer, 1, 4) === "PNG";
+    case "image/gif":
+      return ascii(buffer, 0, 6) === "GIF87a" || ascii(buffer, 0, 6) === "GIF89a";
+    case "image/webp":
+      return ascii(buffer, 0, 4) === "RIFF" && ascii(buffer, 8, 12) === "WEBP";
+    case "image/avif":
+    case "video/mp4":
+      // Both are ISO base media files: a box named `ftyp` right after the size.
+      return ascii(buffer, 4, 8) === "ftyp";
+    case "application/pdf":
+      return ascii(buffer, 0, 5) === "%PDF-";
+    default:
+      return false;
+  }
+}
+
 export function listMedia() {
   return repos.media.list({ orderBy: { field: "createdAt", direction: "desc" } });
 }
 
 export async function uploadMedia(file: Express.Multer.File, publicBaseUrl: string) {
+  const declaredExt = EXT_BY_TYPE[file.mimetype];
+  if (!declaredExt) throw AppError.badRequest(`Unsupported file type: ${file.mimetype}`);
+  if (!matchesDeclaredType(file.buffer, file.mimetype)) {
+    throw AppError.badRequest("That file does not match its type. Export it again as JPG, PNG, WebP, GIF, MP4 or PDF.");
+  }
   const optimized = await optimizeImage(file.buffer, file.mimetype);
   if (optimized) {
     file = { ...file, buffer: optimized.buffer, mimetype: optimized.contentType, size: optimized.buffer.length };
   }
-  const ext = optimized?.ext ?? (file.originalname.includes(".") ? file.originalname.split(".").pop() : "bin");
+  const ext = optimized?.ext ?? declaredExt;
   const key = `media/${randomUUID()}.${ext}`;
 
   let url: string;

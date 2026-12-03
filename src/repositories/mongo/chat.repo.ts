@@ -81,24 +81,6 @@ export class ChatRepository {
     return plain<ChatThread>(doc!);
   }
 
-  /**
-   * Folds one thread into another: its messages move across and it is removed.
-   * Used when a visitor who chatted anonymously in this browser turns out to
-   * already have a thread under their phone number.
-   */
-  async mergeThreads(fromVisitorId: string, intoVisitorId: string): Promise<void> {
-    if (fromVisitorId === intoVisitorId) return;
-    await ChatMessageModel.updateMany({ threadId: fromVisitorId }, { threadId: intoVisitorId }).exec();
-    await ChatThreadModel.deleteOne({ visitorId: fromVisitorId }).exec();
-    const last = await ChatMessageModel.findOne({ threadId: intoVisitorId }).sort({ ts: -1 }).exec();
-    if (last) {
-      await ChatThreadModel.updateOne(
-        { visitorId: intoVisitorId },
-        { lastMessageAt: new Date(last.ts).toISOString() }
-      ).exec();
-    }
-  }
-
   async setTyping(visitorId: string, typing: boolean): Promise<void> {
     await ChatThreadModel.updateOne({ visitorId }, { userTyping: typing }).exec();
   }

@@ -22,6 +22,7 @@ import { newsletterSection } from "./smoke/newsletter.js";
 import { abuseSection } from "./smoke/abuse.js";
 import { demosSection } from "./smoke/demos.js";
 import { adsSection } from "./smoke/ads.js";
+import { securitySection } from "./smoke/security.js";
 
 async function main() {
   // SMOKE_MONGODB_URI points the run at an existing server (a local mongod,
@@ -35,6 +36,9 @@ async function main() {
   process.env.SUPERADMIN_PASSWORD = "SmokeTest123!";
   // Never let a hook URL from a local .env trigger a real site rebuild from here.
   process.env.VERCEL_DEPLOY_HOOK_URL = "";
+  // The visitor chat is off by default; the chat section needs it on (and
+  // checks the off switch itself).
+  process.env.PUBLIC_CHAT_ENABLED = "true";
 
   // Imported after env is set, since config/env.ts reads process.env at import time.
   const { connectDb } = await import("../db/connect.js");
@@ -100,6 +104,8 @@ async function main() {
   await demosSection(ctx);
   await adsSection(ctx);
   await abuseSection(ctx);
+  // Last of all: it ends by cancelling the admin token the other sections share.
+  await securitySection(ctx);
 
   visitorSocket.close();
   adminSocket.close();

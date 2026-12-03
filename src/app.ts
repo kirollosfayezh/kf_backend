@@ -29,9 +29,12 @@ import { publicBookingsRouter, publicQuotesRouter } from "./routes/public/sales.
 import { publicNewsletterRouter } from "./routes/public/newsletter.routes.js";
 import { adminNewsletterRouter } from "./routes/admin/newsletter.routes.js";
 import { adminDemosRouter } from "./routes/admin/demos.routes.js";
+import { adminDiagnosticsRouter } from "./routes/admin/diagnostics.routes.js";
 import { requireAdmin } from "./shared/middleware/auth.js";
 import {
+  adminRateLimit,
   analyticsRateLimit,
+  bookingsRateLimit,
   integrationsRateLimit,
   chatRateLimit,
   leadsRateLimit,
@@ -45,12 +48,14 @@ import { corsOptions } from "./config/cors.js";
 import { getMediaObject, SERVABLE_KEY } from "./shared/services/media.service.js";
 import { DEMO_CSP, renderDemo } from "./shared/services/demo.service.js";
 import { asyncHandler } from "./shared/http/async-handler.js";
+import { fail } from "./shared/http/api-response.js";
 
 export const app = express();
 
 // Render terminates TLS at its proxy, so without this the rate limiters would
-// see the proxy's IP for every request instead of the client's.
-app.set("trust proxy", 1);
+// see the proxy's IP for every request instead of the client's. The hop count
+// has to match the real chain exactly — see diagnostics.routes.ts.
+app.set("trust proxy", env.trustProxyHops);
 
 app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
 app.use(cors(corsOptions(env.corsOrigins, env.isProduction)));
@@ -60,8 +65,11 @@ app.use(cors(corsOptions(env.corsOrigins, env.isProduction)));
 app.use("/api/admin/demos", requireAdmin, express.json({ limit: "1.5mb" }));
 app.use(express.json());
 
-// Dev-only local media fallback (production uses R2 — see media.service.ts)
-app.use("/uploads", express.static(path.resolve("uploads")));
+// Dev-only local media fallback (production uses R2 — see media.service.ts).
+// Not mounted in production at all: a folder of uploaded files served from the
+// API's own origin, typed by extension, is exactly where a stored-XSS file
+// would be served from if the R2 settings were ever incomplete.
+if (!env.isProduction) app.use("/uploads", express.static(path.resolve("uploads")));
 
 // Photos in the R2 bucket, served through the API while the bucket has no
 // working public address (see publicUrlWorks in media.service.ts). Keys never
@@ -82,6 +90,9 @@ app.get("/files/*key", async (req, res) => {
     return;
   }
   res.setHeader("Content-Type", obj.contentType ?? "application/octet-stream");
+  // A stored file opened directly in a tab may run nothing and load nothing,
+  // whatever its bytes turn out to be. Embedding it as an image is unaffected.
+  res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
   res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
   if (obj.length) res.setHeader("Content-Length", String(obj.length));
   if (obj.etag) res.setHeader("ETag", obj.etag);
@@ -118,16 +129,27 @@ api.use("/content", publicContentRouter);
 api.use("/seo", publicSeoRouter);
 api.use("/translations", publicTranslationsRouter);
 api.use("/quotes", salesRateLimit, publicQuotesRouter);
-api.use("/bookings", salesRateLimit, publicBookingsRouter);
+api.use("/bookings", salesRateLimit, bookingsRateLimit, publicBookingsRouter);
 api.use("/leads", leadsRateLimit, publicLeadsRouter);
 api.use("/newsletter", newsletterRateLimit, publicNewsletterRouter);
-api.use("/chat", chatRateLimit, publicChatRouter);
+// The visitor chat answers only while it is switched on (PUBLIC_CHAT_ENABLED):
+// the site's widget is hidden, and an API nothing calls is only attack surface.
+api.use(
+  "/chat",
+  (_req, res, next) => {
+    if (env.publicChatEnabled) next();
+    else fail(res, 404, "CHAT_DISABLED", "Live chat is not available right now.");
+  },
+  chatRateLimit,
+  publicChatRouter
+);
 // Beacons arrive in batches and are cheap to write; the ceiling only stops floods.
 api.use("/analytics", analyticsRateLimit, publicAnalyticsRouter);
 // Machine-to-machine uploads, each proving itself with its own key (Google Ads search terms).
 api.use("/integrations", integrationsRateLimit, publicIntegrationsRouter);
 
 // Admin (dashboard)
+api.use("/admin", adminRateLimit);
 api.use("/admin/auth", loginRateLimit, adminAuthRouter);
 api.use("/admin/leads", requireAdmin, adminLeadsRouter);
 api.use("/admin/content", requireAdmin, adminContentRouter);
@@ -145,6 +167,7 @@ api.use("/admin/notifications", requireAdmin, adminNotificationsRouter);
 api.use("/admin/crm-settings", requireAdmin, adminCrmSettingsRouter);
 api.use("/admin/newsletter", requireAdmin, adminNewsletterRouter);
 api.use("/admin/demos", requireAdmin, adminDemosRouter);
+api.use("/admin/diagnostics", requireAdmin, adminDiagnosticsRouter);
 
 app.use("/api", api);
 

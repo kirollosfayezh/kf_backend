@@ -36,3 +36,24 @@ test("isNewVisit: first visits and returns after 30 minutes, not a second tab", 
   assert.equal(isNewVisit({ sessions: 2, lastSeenAt: "2026-12-01T11:50:00Z" }, now), false);
   assert.equal(isNewVisit({ sessions: 2, lastSeenAt: "2026-12-01T11:00:00Z" }, now), true);
 });
+
+// --- The ceiling on activity alerts ---
+
+import { ACTIVITY_MAX_PER_WINDOW, ACTIVITY_WINDOW_MS, _resetActivityGate, admitActivityAlert } from "./activity-alerts.service.js";
+
+test("activity gate: the first alerts of a window pass, the rest are held and counted", () => {
+  _resetActivityGate();
+  const t0 = 1_800_000_000_000;
+  for (let i = 0; i < ACTIVITY_MAX_PER_WINDOW; i++) {
+    assert.deepEqual(admitActivityAlert(t0 + i), { allow: true, justPaused: false, heldBefore: 0 });
+  }
+  // The one that hits the ceiling says so once; the flood after it is silent.
+  assert.deepEqual(admitActivityAlert(t0 + 100), { allow: false, justPaused: true, heldBefore: 0 });
+  for (let i = 0; i < 500; i++) {
+    assert.deepEqual(admitActivityAlert(t0 + 200 + i), { allow: false, justPaused: false, heldBefore: 0 });
+  }
+  // A new window: alerts flow again, and the first one reports what was held.
+  assert.deepEqual(admitActivityAlert(t0 + ACTIVITY_WINDOW_MS), { allow: true, justPaused: false, heldBefore: 501 });
+  assert.deepEqual(admitActivityAlert(t0 + ACTIVITY_WINDOW_MS + 1), { allow: true, justPaused: false, heldBefore: 0 });
+  _resetActivityGate();
+});

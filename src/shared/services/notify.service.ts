@@ -51,6 +51,7 @@ const ICON: Record<NotificationType, string> = {
   newsletter: "📰",
   visitor: "👤",
   contact_tap: "📱",
+  security: "🔐",
   test: "🔔",
 };
 

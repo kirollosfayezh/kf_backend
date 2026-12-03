@@ -18,6 +18,80 @@ import type { TouchInfo, Visitor } from "../types/index.js";
 /** A new tab within this long of the last activity is the same visit, not a new one. */
 const SAME_VISIT_MS = 30 * 60 * 1000;
 
+/**
+ * A ceiling on these alerts as a whole. The beacon that feeds them is public,
+ * so a script can invent visitors; and Telegram limits how fast a bot may
+ * post, so a flood here would delay or drop the alerts that matter — leads,
+ * chats and bookings, which go through `notify` directly and are never held.
+ *
+ * Past the ceiling one message says alerts are paused; when the window turns
+ * over, one message says how many were held. Nothing is lost: every visit is
+ * still on the Visitors screen.
+ */
+export const ACTIVITY_WINDOW_MS = 5 * 60 * 1000;
+export const ACTIVITY_MAX_PER_WINDOW = 20;
+
+const gate = { windowStart: 0, sent: 0, held: 0 };
+
+export interface GateDecision {
+  /** Send this alert. */
+  allow: boolean;
+  /** The ceiling was reached by this very alert: say once that alerts are paused. */
+  justPaused: boolean;
+  /** A new window opened after a pause: this many alerts were held in the last one. */
+  heldBefore: number;
+}
+
+/** Decides one alert and updates the window. Pure but for the module's counter; exported for the tests. */
+export function admitActivityAlert(now: number): GateDecision {
+  let heldBefore = 0;
+  if (now - gate.windowStart >= ACTIVITY_WINDOW_MS) {
+    heldBefore = gate.held;
+    gate.windowStart = now;
+    gate.sent = 0;
+    gate.held = 0;
+  }
+  if (gate.sent < ACTIVITY_MAX_PER_WINDOW) {
+    gate.sent += 1;
+    return { allow: true, justPaused: false, heldBefore };
+  }
+  gate.held += 1;
+  return { allow: false, justPaused: gate.held === 1, heldBefore };
+}
+
+/** Test seam. */
+export function _resetActivityGate(): void {
+  gate.windowStart = 0;
+  gate.sent = 0;
+  gate.held = 0;
+}
+
+type ActivityAlert = { type: "visitor" | "contact_tap"; title: string; body: string };
+
+async function sendActivity(alert: ActivityAlert, now = Date.now()): Promise<void> {
+  const decision = admitActivityAlert(now);
+  if (decision.heldBefore > 0) {
+    await notify({
+      type: alert.type,
+      title: `${decision.heldBefore} more visits and taps while alerts were paused`,
+      body: "They are all on the Visitors screen.",
+      link: "/visitors",
+      feed: false,
+    });
+  }
+  if (decision.allow) {
+    await notify({ ...alert, link: "/visitors", feed: false });
+  } else if (decision.justPaused) {
+    await notify({
+      type: alert.type,
+      title: "Visit alerts paused for a few minutes",
+      body: `More than ${ACTIVITY_MAX_PER_WINDOW} in ${ACTIVITY_WINDOW_MS / 60000} minutes — unusually busy, or a script. Leads, chats and bookings still alert as normal.`,
+      link: "/visitors",
+      feed: false,
+    });
+  }
+}
+
 const regionNames = (() => {
   try {
     return new Intl.DisplayNames(["en"], { type: "region" });
@@ -76,7 +150,7 @@ export function alertVisit({ visitor, before }: VisitAlert): Promise<void> {
   const body = [who(visitor), sourceLabel(visitor.touch), visitor.touch?.landingPath ? `📄 Landed on ${visitor.touch.landingPath}` : ""]
     .filter(Boolean)
     .join("\n");
-  return notify({ type: "visitor", title, body, link: "/visitors", feed: false });
+  return sendActivity({ type: "visitor", title, body });
 }
 
 const TAPS: [RegExp, string][] = [
@@ -96,5 +170,5 @@ export function alertTap(title: string, path: string, label: string, visitor: (P
   const body = [`📄 On ${path} (${label})`, visitor ? who(visitor) : "", visitor?.touch ? sourceLabel(visitor.touch) : ""]
     .filter(Boolean)
     .join("\n");
-  return notify({ type: "contact_tap", title, body, link: "/visitors", feed: false });
+  return sendActivity({ type: "contact_tap", title, body });
 }

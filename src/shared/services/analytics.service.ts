@@ -4,6 +4,8 @@ import { cleanTouch, countryFromTimezone, parseUserAgent } from "../tracking.js"
 import type { AnalyticsEvent, AnalyticsEventType, ConsentStatus, DeviceKind, Visitor } from "../types/index.js";
 import type { VisitorTouch } from "../../repositories/mongo/crm.repo.js";
 import { alertTap, alertVisit, isNewVisit, tapTitle } from "./activity-alerts.service.js";
+import { isVisitorId } from "../visitor-id.js";
+import { assertPassword } from "./auth.service.js";
 
 const TYPES: AnalyticsEventType[] = ["pageview", "click", "conversion"];
 
@@ -13,6 +15,15 @@ const TYPES: AnalyticsEventType[] = ["pageview", "click", "conversion"];
  */
 export const CONSENT_POLICY_VERSION = "2026-09-25";
 const DEVICES: DeviceKind[] = ["mobile", "tablet", "desktop"];
+
+/**
+ * A browser has one visitor id, so one batch is about one visitor (two when an
+ * id was just replaced). Without this ceiling a single request could invent
+ * fifty "visitors" — fifty profiles, and fifty "New visitor" alerts on Telegram.
+ */
+const MAX_VISITORS_PER_BATCH = 2;
+/** Contact taps announced from one batch; a person taps WhatsApp once or twice. */
+const MAX_TAP_ALERTS_PER_BATCH = 3;
 
 export interface IncomingEvent {
   /** pageview | click | conversion, plus two that are not stored as events:
@@ -64,13 +75,23 @@ export async function recordEvents(incoming: IncomingEvent[], context: { userAge
     return t;
   };
   let special = 0;
+  const batchVisitors = new Set<string>();
+  /** The event's visitor id when it is well formed and within the batch's ceiling. */
+  const visitorOf = (value: unknown): string | undefined => {
+    if (!isVisitorId(value) || value.length > 64) return undefined;
+    if (batchVisitors.has(value)) return value;
+    if (batchVisitors.size >= MAX_VISITORS_PER_BATCH) return undefined;
+    batchVisitors.add(value);
+    return value;
+  };
+  let consentRecorded = false;
   /** Visitors who started a session in this batch, and contact taps — for Telegram. */
   const sessionStarts = new Set<string>();
   const taps: { visitorId?: string; title: string; path: string; label: string }[] = [];
 
   for (const raw of incoming) {
     const clientTs = typeof raw.ts === "number" && Math.abs(now - raw.ts) < 60 * 60 * 1000 ? raw.ts : now;
-    const vid = clean(raw.visitorId, 64);
+    const vid = visitorOf(raw.visitorId);
 
     if (raw.type === "session" && vid && !ua.bot) {
       const t = touchFor(vid, clientTs);
@@ -87,7 +108,9 @@ export async function recordEvents(incoming: IncomingEvent[], context: { userAge
 
     if (raw.type === "consent") {
       const status = raw.status === "granted" || raw.status === "denied" ? (raw.status as ConsentStatus) : null;
-      if (!status) continue;
+      // One choice per batch: the banner is answered once.
+      if (!status || consentRecorded) continue;
+      consentRecorded = true;
       const at = new Date(clientTs).toISOString();
       await repos.consent.record({
         visitorId: vid,
@@ -125,7 +148,7 @@ export async function recordEvents(incoming: IncomingEvent[], context: { userAge
 
     const label = clean(raw.label, 80);
     const tap = type === "click" && !ua.bot ? tapTitle(label) : null;
-    if (tap && label) taps.push({ visitorId: vid, title: tap, path, label });
+    if (tap && label && taps.length < MAX_TAP_ALERTS_PER_BATCH) taps.push({ visitorId: vid, title: tap, path, label });
 
     events.push({
       type,
@@ -193,10 +216,15 @@ export function getSummary(days: number) {
 /** The phrase the dashboard makes the admin type before wiping analytics. */
 export const RESET_CONFIRMATION = "RESET";
 
-export async function resetAnalytics(confirm: unknown) {
+/**
+ * Irreversible, so it takes two things a stolen session alone does not have
+ * the second of: the typed word, and the account's password again.
+ */
+export async function resetAnalytics(confirm: unknown, adminId: string, password: unknown) {
   if (confirm !== RESET_CONFIRMATION) {
     throw AppError.badRequest(`Type ${RESET_CONFIRMATION} to confirm deleting all analytics`);
   }
+  await assertPassword(adminId, password);
   return repos.analytics.reset();
 }
 

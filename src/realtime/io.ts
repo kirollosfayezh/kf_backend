@@ -2,7 +2,8 @@ import { Server } from "socket.io";
 import type { Server as HttpServer } from "node:http";
 import { env } from "../config/env.js";
 import { allowedOrigins } from "../config/cors.js";
-import { verifyAdminToken } from "../shared/services/auth.service.js";
+import { authenticateAdmin } from "../shared/services/auth.service.js";
+import { isVisitorId } from "../shared/visitor-id.js";
 
 /**
  * Socket.io is used purely as a push channel: all writes go through the REST
@@ -25,24 +26,24 @@ export function initIo(httpServer: HttpServer): Server {
   });
 
   io.on("connection", (socket) => {
-    const { token, visitorId } = socket.handshake.auth as {
-      token?: string;
-      visitorId?: string;
-    };
+    const { token, visitorId } = (socket.handshake.auth ?? {}) as { token?: unknown; visitorId?: unknown };
 
-    if (token) {
-      try {
-        verifyAdminToken(token);
-        socket.data.isAdmin = true;
-        socket.join("admins");
-      } catch {
-        socket.disconnect(true);
-        return;
-      }
-    } else if (visitorId) {
+    if (typeof token === "string" && token) {
+      // The same check as the REST routes: signed, unexpired, and still current
+      // for the account. Until it resolves the socket is in no room at all.
+      authenticateAdmin(token).then(
+        () => {
+          socket.data.isAdmin = true;
+          socket.join("admins");
+        },
+        () => socket.disconnect(true)
+      );
+    } else if (env.publicChatEnabled && isVisitorId(visitorId)) {
       socket.data.visitorId = visitorId;
       socket.join(`thread:${visitorId}`);
     } else {
+      // No valid admin token, and either the visitor chat is switched off or
+      // the id is not one a browser makes.
       socket.disconnect(true);
       return;
     }
@@ -67,6 +68,15 @@ export function initIo(httpServer: HttpServer): Server {
 
 export function emitToThread(threadId: string, event: string, payload: unknown): void {
   io?.to(`thread:${threadId}`).emit(event, payload);
+}
+
+/**
+ * Drops every open dashboard connection — used when an account's tokens are
+ * cancelled (password change, "sign out all devices"). A dashboard that still
+ * holds a valid token simply reconnects.
+ */
+export function disconnectAdmins(): void {
+  io?.in("admins").disconnectSockets(true);
 }
 
 export function emitToAdmins(event: string, payload: unknown): void {

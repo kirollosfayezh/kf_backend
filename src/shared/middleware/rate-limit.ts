@@ -5,7 +5,8 @@ import { fail } from "../http/api-response.js";
 /**
  * The public endpoints take unauthenticated writes, so they need a ceiling:
  * a contact form and a chat widget are the two things bots find first.
- * Limits are per IP and per window, counting only writes.
+ * Limits are per client address and per window. They count every request on
+ * the routes they guard, reads included, unless a limiter says otherwise.
  *
  * Note these counters live in memory, so they are per Render instance. That is
  * fine at one instance; if the service is ever scaled out, move the store to
@@ -43,10 +44,37 @@ export const chatRateLimit = rateLimit({
   handler: limitReached,
 });
 
-/** Quote links and bookings: a person clicks a few times; a script guessing tokens or slots does not get far. */
+/** Quote links: a person clicks a few times; a script guessing tokens does not get far. */
 export const salesRateLimit = rateLimit({
   windowMs: 10 * 60 * 1000,
   limit: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: limitReached,
+});
+
+/**
+ * Booking a call. Looking at the free slots is cheap and common (the page
+ * reloads them), so only the bookings themselves are counted: a person books
+ * once, maybe twice; a script that wants to fill the calendar gets five an hour.
+ */
+export const bookingsRateLimit = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: (req) => req.method === "GET",
+  handler: limitReached,
+});
+
+/**
+ * The dashboard's own API. Generous — a busy screen polls and saves a lot —
+ * but a stolen token cannot be used to hammer the database or scrape it at
+ * machine speed.
+ */
+export const adminRateLimit = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 600,
   standardHeaders: true,
   legacyHeaders: false,
   handler: limitReached,

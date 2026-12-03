@@ -10,13 +10,13 @@ export async function analyticsSection(ctx: Smoke) {
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
       events: [
-        { type: "pageview", path: "/", visitorId: "v1", device: "desktop", referrer: "https://google.com", ts: Date.now() },
-        { type: "pageview", path: "/services", visitorId: "v1", device: "desktop", ts: Date.now() },
-        { type: "pageview", path: "/", visitorId: "v2", device: "mobile", ts: Date.now() },
-        { type: "click", path: "/", label: "hero.start-project", visitorId: "v2", device: "mobile", ts: Date.now() },
-        { type: "click", path: "/", label: "hero.start-project", visitorId: "v1", device: "desktop", ts: Date.now() },
+        { type: "pageview", path: "/", visitorId: "visitor-a1", device: "desktop", referrer: "https://google.com", ts: Date.now() },
+        { type: "pageview", path: "/services", visitorId: "visitor-a1", device: "desktop", ts: Date.now() },
+        { type: "pageview", path: "/", visitorId: "visitor-b2", device: "mobile", ts: Date.now() },
+        { type: "click", path: "/", label: "hero.start-project", visitorId: "visitor-b2", device: "mobile", ts: Date.now() },
+        { type: "click", path: "/", label: "hero.start-project", visitorId: "visitor-a1", device: "desktop", ts: Date.now() },
         // A goal completed — sent once by the site when the server accepted the lead, not on the click.
-        { type: "conversion", path: "/contact", label: "lead", visitorId: "v1", ts: Date.now() },
+        { type: "conversion", path: "/contact", label: "lead", visitorId: "visitor-a1", ts: Date.now() },
         { type: "nonsense", path: "/", ts: Date.now() },
       ],
     }),
@@ -59,7 +59,7 @@ export async function analyticsSection(ctx: Smoke) {
     s?.totals?.clicks === 2 && !s?.topClicks?.some((c: { label: string }) => c.label === "lead"),
     s?.topClicks
   );
-  const v1Detail = await call("/api/admin/crm/visitors/v1", { headers: authHeaders });
+  const v1Detail = await call("/api/admin/crm/visitors/visitor-a1", { headers: authHeaders });
   check(
     "a conversion shows in the visitor's journey with its kind",
     v1Detail.body?.data?.journey?.some((e: { type: string; label?: string }) => e.type === "conversion" && e.label === "lead") &&

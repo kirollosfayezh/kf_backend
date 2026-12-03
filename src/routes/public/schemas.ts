@@ -30,6 +30,8 @@ export const leadBodySchema = z.object({
   // The service keeps a string and silently drops anything else, so any value
   // is accepted here — a stale widget must never lose a lead over it.
   visitorId: z.unknown().optional(),
+  // The honeypot (see `isHoneypotFilled`): a field no person can see.
+  website: z.unknown().optional(),
 });
 
 /**

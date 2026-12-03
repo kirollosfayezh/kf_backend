@@ -95,19 +95,58 @@ export async function chatSection(ctx: Smoke) {
   const history = await call(`/api/chat/threads/${visitorId}/messages`);
   check("chat history persists both messages", history.body?.data?.length === 2, history);
 
-  // The same number from another browser picks the conversation back up.
-  const resumed = await call("/api/chat/session", {
+  // The same number typed in ANOTHER browser must not open this conversation:
+  // a phone number is not a secret, the browser's own id is the only key.
+  const stranger = await call("/api/chat/session", {
     method: "POST",
     headers: json,
     body: JSON.stringify({ visitorId: "visitor-smoke-other-device", phone: "+20 101 234 5678" }),
   });
   check(
-    "entering the same phone elsewhere resumes the last chat",
-    resumed.body?.data?.resumed === true &&
-      resumed.body?.data?.thread?.visitorId === visitorId &&
-      resumed.body?.data?.messages?.length === 2,
-    resumed
+    "a phone number typed elsewhere does not return the conversation",
+    stranger.status === 200 &&
+      stranger.body?.data?.resumed === false &&
+      stranger.body?.data?.thread?.visitorId === "visitor-smoke-other-device" &&
+      stranger.body?.data?.messages?.length === 0 &&
+      !JSON.stringify(stranger.body).includes("are you there"),
+    stranger
   );
+  const untouched = await call(`/api/chat/threads/${visitorId}/messages`);
+  const strangerPost = await call("/api/chat/threads/visitor-smoke-other-device/messages", {
+    method: "POST",
+    headers: json,
+    body: JSON.stringify({ text: "I am not them" }),
+  });
+  const stillTwo = await call(`/api/chat/threads/${visitorId}/messages`);
+  check(
+    "and cannot write into it either",
+    untouched.body?.data?.length === 2 && strangerPost.status === 201 && stillTwo.body?.data?.length === 2,
+    [untouched.body?.data?.length, strangerPost.status, stillTwo.body?.data?.length]
+  );
+
+  // The same browser coming back does continue its own conversation.
+  const ownReturn = await call("/api/chat/session", {
+    method: "POST",
+    headers: json,
+    body: JSON.stringify({ visitorId, phone: "+201012345678" }),
+  });
+  check(
+    "the same browser continues its own chat",
+    ownReturn.body?.data?.resumed === true && ownReturn.body?.data?.messages?.length === 2,
+    ownReturn
+  );
+
+  const badIds = await Promise.all(
+    ["short", "a".repeat(101), "has%20space%20in%20it", "..%2F..%2Fadmins"].map((id) => call(`/api/chat/threads/${id}/messages`))
+  );
+  check("thread ids that no browser makes are refused", badIds.every((r) => r.status === 400), badIds.map((r) => r.status));
+
+  const tooLong = await call(`/api/chat/threads/${visitorId}/messages`, {
+    method: "POST",
+    headers: json,
+    body: JSON.stringify({ text: "x".repeat(2001) }),
+  });
+  check("an over-long chat message is refused", tooLong.status === 400, tooLong);
 
   // A different number on a browser whose thread already has a phone gets its own thread.
   const shared = await call("/api/chat/session", {
@@ -131,6 +170,29 @@ export async function chatSection(ctx: Smoke) {
   });
   const typing = await typingNotice.catch(() => ({ typing: false }));
   check("typing indicator reaches the admin", typing.typing === true, typing);
+
+  // The off switch (PUBLIC_CHAT_ENABLED unset, as in production today): the
+  // whole visitor side disappears; the dashboard's side keeps working.
+  const { env } = await import("../../config/env.js");
+  env.publicChatEnabled = false;
+  const offCalls = await Promise.all([
+    call("/api/chat/session", { method: "POST", headers: json, body: JSON.stringify({ visitorId, phone: "+201012345678" }) }),
+    call(`/api/chat/threads/${visitorId}`),
+    call(`/api/chat/threads/${visitorId}/messages`),
+    call(`/api/chat/threads/${visitorId}/messages`, { method: "POST", headers: json, body: JSON.stringify({ text: "hi" }) }),
+  ]);
+  check(
+    "with chat switched off the visitor API answers 404 CHAT_DISABLED",
+    offCalls.every((r) => r.status === 404 && r.body?.errors?.[0]?.code === "CHAT_DISABLED"),
+    offCalls.map((r) => [r.status, r.body?.errors?.[0]?.code])
+  );
+  const offSocket = ioClient(base, { auth: { visitorId }, transports: ["websocket"], reconnection: false });
+  await waitForEvent(offSocket, "disconnect", 4000).catch(() => null);
+  check("and a visitor socket is refused", !offSocket.connected);
+  offSocket.close();
+  const adminStill = await call("/api/admin/chat/threads", { headers: authHeaders });
+  check("while the dashboard still reads its chats", adminStill.status === 200 && adminStill.body?.data?.length >= 1, adminStill);
+  env.publicChatEnabled = true;
 
   return { visitorSocket, adminSocket, rejectedSocket };
 }

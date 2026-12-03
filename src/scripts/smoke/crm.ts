@@ -48,8 +48,17 @@ export async function crmSection(ctx: Smoke) {
     source: "campaign", name: "Sara Crm", email: "Sara.CRM@Example.com", phone: "+966 50 123 4567",
     message: "We need a POS for 3 branches", projectType: "Business system / POS", budget: "5k-10k", visitorId: V1,
   });
-  const contactId: string = crmLead.body?.data?.contactId;
-  check("a lead is filed as a contact", crmLead.status === 201 && !!contactId, crmLead);
+  // The public answer says "received" and no more: which CRM contact a lead
+  // was filed under is the dashboard's business (it would tell a stranger
+  // whether a phone or an email is already a customer).
+  check(
+    "the public lead response carries no CRM details",
+    crmLead.status === 201 && !!crmLead.body?.data?.id && crmLead.body?.data?.contactId === undefined && crmLead.body?.data?.email === undefined,
+    crmLead
+  );
+  const filedLeads = await call("/api/admin/leads", { headers: authHeaders });
+  const contactId: string = filedLeads.body?.data?.find((l: { id: string }) => l.id === crmLead.body?.data?.id)?.contactId;
+  check("a lead is filed as a contact", !!contactId, filedLeads.body?.data?.[0]);
 
   const detail = await call(`/api/admin/contacts/${contactId}`, { headers: authHeaders });
   const d = detail.body?.data;
@@ -184,7 +193,25 @@ export async function crmSection(ctx: Smoke) {
   check("Telegram test needs a token first", tgNoToken.status === 400, tgNoToken);
   const tgBad = await patch("/api/admin/crm-settings", { telegram: { botToken: "nope" } });
   check("a malformed bot token is rejected", tgBad.status === 400, tgBad);
-  const tgOk = await patch("/api/admin/crm-settings", { telegram: { botToken: "123456789:AAFakeTokenForSmokeTest_abcdefghij", chatId: "42", enabled: false } });
+  // Where the alerts go is the one setting worth stealing a session for, so
+  // changing it asks for the password again.
+  // Shaped like a bot token, assembled here so no token-shaped text sits in the
+  // repository for secret scanners to flag. It is made up; nothing answers to it.
+  const fakeBotToken = ["123456789", "AAFake" + "x".repeat(24) + "ghij"].join(":");
+  const tgNew = { botToken: fakeBotToken, chatId: "42", enabled: false };
+  const tgNoPassword = await patch("/api/admin/crm-settings", { telegram: tgNew });
+  const tgWrongPassword = await patch("/api/admin/crm-settings", { telegram: tgNew, currentPassword: "not-it" });
+  const tgUnchanged = await call("/api/admin/crm-settings", { headers: authHeaders });
+  check(
+    "moving the Telegram alerts needs the password again",
+    tgNoPassword.status === 400 && tgNoPassword.body?.errors?.[0]?.code === "PASSWORD_REQUIRED" &&
+      tgWrongPassword.status === 400 && tgWrongPassword.body?.errors?.[0]?.code === "WRONG_PASSWORD" &&
+      tgUnchanged.body?.data?.telegram?.hasBotToken === false,
+    [tgNoPassword, tgWrongPassword, tgUnchanged.body?.data?.telegram]
+  );
+  const tgOk = await patch("/api/admin/crm-settings", { telegram: tgNew, currentPassword: "SmokeTest123!" });
+  const tgToggle = await patch("/api/admin/crm-settings", { telegram: { chatId: "42", enabled: false, events: { lead: true } } });
+  check("other alert settings still save without the password", tgToggle.status === 200, tgToggle);
   check(
     "a saved bot token is never sent back",
     tgOk.body?.data?.telegram?.hasBotToken === true && tgOk.body?.data?.telegram?.botToken === undefined && tgOk.body?.data?.telegram?.botTokenHint === "ghij",

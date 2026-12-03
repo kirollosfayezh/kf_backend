@@ -31,6 +31,17 @@ export function contactSourceOf(source: Lead["source"]): ContactSource {
 
 const INVALID_PHONE = "Please enter a valid phone number, including the country code.";
 
+/**
+ * Ceilings for a public form. The longest honest message is a few paragraphs;
+ * the rest are a line. They keep one request from storing 100 kB and from
+ * breaking the Telegram alert, which has a size limit of its own.
+ */
+const MESSAGE_MAX = 5000;
+const EMAIL_MAX = 200;
+const PHONE_MAX = 40;
+/** The same test the site's form applies before it sends. */
+const EMAIL = /^[^\s@?#]+@[^\s@?#]+\.[^\s@?#]+$/;
+
 /** A site path as the form reports it: starts with "/", no query, capped. */
 function cleanPage(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
@@ -48,7 +59,14 @@ export async function createLead(input: CreateLeadInput) {
   // The short "call me back" form asks for a number and nothing else, so the
   // number is the one thing it must have — and it must be one we can dial.
   const callback = input.source === "callback";
-  const rawPhone = input.phone?.trim();
+  const rawPhone = input.phone?.trim().slice(0, PHONE_MAX);
+  const email = input.email?.trim() || undefined;
+  if (email && (email.length > EMAIL_MAX || !EMAIL.test(email))) {
+    throw AppError.badRequest("Please check the email address.");
+  }
+  if ((input.message?.trim().length ?? 0) > MESSAGE_MAX) {
+    throw AppError.badRequest("That message is too long. Please shorten it, or send the details by email.");
+  }
   const normalized = rawPhone ? normalizePhone(rawPhone, countryFromTimezone(input.timezone)) : null;
 
   if (callback) {
@@ -57,7 +75,7 @@ export async function createLead(input: CreateLeadInput) {
     if (!input.name?.trim()) throw AppError.badRequest("Name is required");
     // One way to answer is enough: an email, or a number we can dial. Most
     // visitors here live on WhatsApp and many have no work email to give.
-    if (!input.email?.trim() && !normalized) throw AppError.badRequest("Enter an email address or a phone number");
+    if (!email && !normalized) throw AppError.badRequest("Enter an email address or a phone number");
     if (!input.message?.trim()) throw AppError.badRequest("Message is required");
   }
 
@@ -81,12 +99,12 @@ export async function createLead(input: CreateLeadInput) {
     status: "new",
     // Many people leave only the number; it then stands in for the name.
     name: input.name?.trim().slice(0, 120) || normalized?.international || "",
-    email: input.email?.trim() || undefined,
+    email,
     phone,
     visitorId,
-    company: input.company?.trim(),
-    projectType: input.projectType?.trim(),
-    budget: input.budget?.trim(),
+    company: short(input.company, 160),
+    projectType: short(input.projectType, 80),
+    budget: short(input.budget, 80),
     message,
     page,
     lang,

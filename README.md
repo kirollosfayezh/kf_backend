@@ -128,12 +128,29 @@ it sleeps (the dashboard also triggers the check whenever it is opened). To keep
 reminders on time, add a free uptime monitor (e.g. UptimeRobot, cron-job.org)
 that requests `/api/healthz` every 10 minutes, or use a paid instance.
 
-## Default admin (after seeding)
+## First admin (after seeding)
 
 - Email: `SUPERADMIN_EMAIL` (default `admin@kftech.solutions`)
-- Password: `SUPERADMIN_PASSWORD` (default `ChangeMe123!`)
+- Password: `SUPERADMIN_PASSWORD`
 
-Change both before production.
+The fallback password `ChangeMe123!` is for a database on your own machine
+only. It is printed here, so it protects nothing: `npm run seed-admin` refuses
+it for any database that is not local, and the dashboard will not let you
+change a password *to* it.
+
+After the first sign-in, open **Security** in the dashboard: change the
+password there (12+ characters), switch on two-step sign-in, and keep the
+recovery codes somewhere safe.
+
+### Sign-in security
+
+| What | How it works |
+|---|---|
+| Two-step sign-in | TOTP (any authenticator app), plus 8 one-time recovery codes. `POST /api/admin/auth/login` answers `{twoFactorRequired, challenge}`; `POST /api/admin/auth/login/2fa` takes `{challenge, code}`. |
+| Sessions | 1 day (`JWT_ADMIN_TTL`). Each token names the account's `tokenVersion` and is checked on every request, so a password change or **Sign out all devices** cancels every older token at once. |
+| Password again | Moving the Telegram alerts, wiping analytics and switching two-step off ask for the current password (`currentPassword` in the body). |
+| Alerts | Every sign-in, five failed attempts in a row, and every change on the Security screen is announced on Telegram (type `security`). |
+| Lost phone | Use a recovery code. With none left: `npm run reset-admin-access` (needs the database URI; dry run by default). |
 
 ## API surface
 
@@ -153,7 +170,7 @@ All routes are under `/api`. Responses use a consistent envelope:
 | `GET /api/chat/threads/:visitorId/messages` | Chat history |
 | `POST /api/chat/threads/:visitorId/messages` | Send a visitor message (`{text}`) |
 | `PATCH /api/chat/threads/:visitorId/typing` | Visitor typing indicator (`{typing}`) |
-| `POST /api/chat/session` | Phone step: `{visitorId, phone, country?, name?}` → starts or resumes the latest chat for that number |
+| `POST /api/chat/session` | Phone step: `{visitorId, phone, country?, name?}` → starts this browser's chat. A phone number never opens another browser's thread. |
 | `GET /api/chat/threads/:visitorId` | This browser's thread (or `null`) |
 | `POST /api/analytics/events` | Beacon batch: `pageview`, `click`, `conversion`, `session`, `consent` |
 | `POST /api/newsletter` | Subscribe `{email, lang?, source?, visitorId?}` — 201 when new, 200 when already subscribed |
@@ -220,8 +237,14 @@ the saved result. Clients connect to the server's base URL.
 `visitorId`, to start/stop receiving `chat:message` for one thread.
 
 A visitor is identified only by their generated `visitorId` — there is no visitor
-login, so treat thread contents as low-sensitivity (the same trust model as the
-original widget this replaces).
+login. That random id is the one key to a thread: a phone number is not a
+secret, so typing one never opens another browser's thread or returns its
+messages. A returning customer on a new device starts a new thread, and the
+CRM files both under the same contact.
+
+The visitor side of chat (`/api/chat/*` and visitor sockets) is **off unless
+`PUBLIC_CHAT_ENABLED=true`**: it answers `404 CHAT_DISABLED` while the site's
+widget is hidden. The dashboard's chat screens are not affected.
 
 ## Abuse protection
 
@@ -347,7 +370,8 @@ works. See `src/config/cors.ts`.
 
 **Secrets:** production refuses to start without its own `JWT_ADMIN_SECRET`
 (the development fallback is public in this repo), and `npm run seed-admin`
-refuses to create a production admin unless `SUPERADMIN_PASSWORD` is set.
+refuses to create an admin with the public default password on any database
+that is not local.
 
 ### Site rebuilds after edits
 

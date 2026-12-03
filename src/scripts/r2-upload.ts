@@ -22,7 +22,8 @@ const TYPES: Record<string, string> = {
   ".jpeg": "image/jpeg",
   ".png": "image/png",
   ".gif": "image/gif",
-  ".svg": "image/svg+xml",
+  // No SVG: it can carry script, and a bucket object can be opened directly
+  // from the API's origin (`/files/…`). Export icons as PNG or WebP instead.
   ".mp4": "video/mp4",
   ".pdf": "application/pdf",
 };

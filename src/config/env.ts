@@ -13,6 +13,13 @@ export function detectProduction(vars: NodeJS.ProcessEnv): boolean {
 
 const isProduction = detectProduction(process.env);
 
+/**
+ * The seed password written in this public repo's README and `.env.example`.
+ * It exists so a fresh local checkout can sign in; it must never protect a real
+ * account, so the seed script and the password-change route both refuse it.
+ */
+export const PUBLIC_DEFAULT_PASSWORD = "ChangeMe123!";
+
 export const env = {
   port: Number(process.env.PORT ?? 4000),
   nodeEnv: process.env.NODE_ENV ?? "development",
@@ -22,7 +29,21 @@ export const env = {
   jwtAdminSecret: isProduction
     ? required("JWT_ADMIN_SECRET")
     : required("JWT_ADMIN_SECRET", "dev-only-insecure-secret-change-me"),
-  jwtAdminTtl: process.env.JWT_ADMIN_TTL ?? "7d",
+  // One day: a token copied off a device is useless by the next morning. "Sign
+  // out all devices" and a password change cancel tokens sooner (tokenVersion).
+  jwtAdminTtl: process.env.JWT_ADMIN_TTL ?? "1d",
+  /**
+   * The visitor-side chat API (`/api/chat` and visitor sockets). Off unless
+   * `PUBLIC_CHAT_ENABLED=true`: the site's chat widget is hidden, and an API
+   * nothing uses is only attack surface. The dashboard's chat screens are
+   * unaffected.
+   */
+  publicChatEnabled: process.env.PUBLIC_CHAT_ENABLED === "true",
+  /**
+   * How many proxies sit between a client and this process, for Express's
+   * `trust proxy` (see routes/admin/diagnostics.routes.ts for how to check it).
+   */
+  trustProxyHops: Math.min(Math.max(Math.trunc(Number(process.env.TRUST_PROXY_HOPS ?? 1)) || 1, 1), 5),
   corsOrigins: (process.env.CORS_ORIGINS ?? "")
     .split(",")
     .map((s) => s.trim())
@@ -37,7 +58,7 @@ export const env = {
    */
   vercelDeployHookUrl: (process.env.VERCEL_DEPLOY_HOOK_URL ?? "").trim(),
   superadminEmail: process.env.SUPERADMIN_EMAIL ?? "admin@kftech.solutions",
-  superadminPassword: process.env.SUPERADMIN_PASSWORD ?? "ChangeMe123!",
+  superadminPassword: process.env.SUPERADMIN_PASSWORD ?? PUBLIC_DEFAULT_PASSWORD,
   r2: {
     accountId: process.env.CLOUDFLARE_R2_ACCOUNT_ID,
     accessKeyId: process.env.CLOUDFLARE_R2_ACCESS_KEY_ID,

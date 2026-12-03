@@ -16,6 +16,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "seed-admin": "npm run build && node dist/scripts/seed-admin.js",
+    "reset-admin-access": "npm run build && node dist/scripts/reset-admin-access.js",
     "seed-content": "npm run build && node dist/scripts/seed-content.js",
     "backfill-contacts": "npm run build && node dist/scripts/backfill-contacts.js",
     "update-privacy-policy": "npm run build && node dist/scripts/update-privacy-policy.js",
@@ -68,5 +69,8 @@
     "tsx": "^4.22.2",
     "typescript-eslint": "^8.71.2"
   },
-  "private": true
+  "private": true,
+  "overrides": {
+    "ws": "^8.23.0"
+  }
 }

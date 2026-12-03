@@ -15,7 +15,7 @@ async function main() {
   const mongo = await MongoMemoryServer.create(port ? { instance: { port } } : undefined);
   process.env.MONGODB_URI = mongo.getUri("kf_dev_memory");
 
-  const { env } = await import("../config/env.js");
+  const { env, PUBLIC_DEFAULT_PASSWORD } = await import("../config/env.js");
   const { connectDb } = await import("../db/connect.js");
   const { app } = await import("../app.js");
   const { initIo } = await import("../realtime/io.js");
@@ -47,7 +47,10 @@ async function main() {
   initIo(httpServer);
   httpServer.listen(env.port, () => {
     console.log(`kf-api (in-memory MongoDB) listening on http://localhost:${env.port}`);
-    console.log(`admin login: ${email} / ${env.superadminPassword}`);
+    // The password is printed only when it is the public development default —
+    // a real one from .env has no business in a terminal's scrollback.
+    const shown = env.superadminPassword === PUBLIC_DEFAULT_PASSWORD ? env.superadminPassword : "(the SUPERADMIN_PASSWORD from your environment)";
+    console.log(`admin login: ${email} / ${shown}`);
   });
 
   const shutdown = async () => {

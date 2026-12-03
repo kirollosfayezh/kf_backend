@@ -2,6 +2,7 @@ import { repos } from "../../repositories/index.js";
 import { AppError } from "../errors/app-error.js";
 import { isHHMM, isValidTimeZone } from "../slots.js";
 import { formatTelegram, telegramSend } from "./notify.service.js";
+import { assertPassword } from "./auth.service.js";
 import type { CrmSettings, TimeWindow } from "../types/index.js";
 
 /**
@@ -23,20 +24,46 @@ const num = (v: unknown, min: number, max: number, field: string) => {
   return n;
 };
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : undefined);
+const BOT_TOKEN = /^\d+:[\w-]{20,}$/;
 
-export async function updateCrmSettings(input: Record<string, unknown>) {
+/**
+ * `adminId` and `input.currentPassword` matter for one thing: moving the
+ * alerts. Whoever controls the bot token and chat id receives every lead,
+ * chat and booking from then on — the quietest way to rob this business with a
+ * stolen session. So that change asks for the password again, and the chat
+ * that is about to stop receiving alerts is told first.
+ */
+export async function updateCrmSettings(input: Record<string, unknown>, adminId?: string) {
   const set: Record<string, unknown> = {};
 
   const tg = input.telegram as Record<string, unknown> | undefined;
   if (tg && typeof tg === "object") {
+    const saved = (await repos.crmSettings.get()).telegram;
+    const newToken = typeof tg.botToken === "string" && tg.botToken.trim() ? tg.botToken.trim() : undefined;
+    if (newToken && !BOT_TOKEN.test(newToken)) throw AppError.badRequest("That doesn't look like a Telegram bot token (123456:ABC…).");
+    const tokenChanges = tg.botToken === null ? !!saved?.botToken : !!newToken && newToken !== saved?.botToken;
+    const chatChanges = "chatId" in tg && (str(tg.chatId, 40) ?? "") !== (saved?.chatId ?? "");
+    if (tokenChanges || chatChanges) {
+      if (!adminId) throw AppError.forbidden("Changing where alerts go needs a signed-in admin.");
+      await assertPassword(adminId, input.currentPassword);
+      if (saved?.botToken && saved.chatId) {
+        await telegramSend(
+          saved.botToken,
+          saved.chatId,
+          formatTelegram(
+            "security",
+            "Alerts are being moved to another Telegram chat or bot",
+            "From now on new leads, chats and bookings go to the new destination, not here. If you did not change this, change your dashboard password now and use “Sign out all devices”."
+          )
+        ).catch((err) => console.error("Could not warn the old Telegram chat:", err instanceof Error ? err.message : err));
+      }
+    }
+
     if ("enabled" in tg) set["telegram.enabled"] = Boolean(tg.enabled);
     if ("chatId" in tg) set["telegram.chatId"] = str(tg.chatId, 40) ?? "";
     // A blank token field means "keep the saved one"; `null` removes it.
     if (tg.botToken === null) set["telegram.botToken"] = "";
-    else if (typeof tg.botToken === "string" && tg.botToken.trim()) {
-      if (!/^\d+:[\w-]{20,}$/.test(tg.botToken.trim())) throw AppError.badRequest("That doesn't look like a Telegram bot token (123456:ABC…).");
-      set["telegram.botToken"] = tg.botToken.trim();
-    }
+    else if (newToken) set["telegram.botToken"] = newToken;
     if (tg.events && typeof tg.events === "object") {
       set["telegram.events"] = Object.fromEntries(Object.entries(tg.events).map(([k, v]) => [k.slice(0, 30), Boolean(v)]));
     }

@@ -79,3 +79,63 @@ test("normalizeBrand: a malformed block is rejected rather than coerced", () => 
   rejects400(() => normalizeBrand({ profiles: [42] }), "text");
   rejects400(() => normalizeBrand({ notAffiliatedWith: "kftechsols.com" }), "list");
 });
+
+// --- Tracking ids ---
+
+import { normalizeTracking } from "./settings.service.js";
+
+test("normalizeTracking: real ids are kept, trimmed; blanks clear; flags become booleans", () => {
+  assert.deepEqual(
+    normalizeTracking({
+      gtmId: " GTM-ABC1234 ",
+      googleAnalyticsId: "G-4KEXMZK1WT",
+      googleAdsId: "AW-123456789",
+      googleAdsLabel: "AbC-D_efG-h12",
+      metaPixelId: "1234567890123456",
+      tiktokPixelId: "CABCDEFGHIJKLMNOPQRS",
+      snapchatPixelId: "12345678-abcd-4ef0-9123-456789abcdef",
+      linkedinPartnerId: "1234567",
+      clarityId: "",
+      linkedinConversionId: null,
+      respectDnt: 1,
+      consentMode: false,
+      events: { lead: true, booking: 0, "bad key!": true },
+    }),
+    {
+      gtmId: "GTM-ABC1234",
+      googleAnalyticsId: "G-4KEXMZK1WT",
+      googleAdsId: "AW-123456789",
+      googleAdsLabel: "AbC-D_efG-h12",
+      metaPixelId: "1234567890123456",
+      tiktokPixelId: "CABCDEFGHIJKLMNOPQRS",
+      snapchatPixelId: "12345678-abcd-4ef0-9123-456789abcdef",
+      linkedinPartnerId: "1234567",
+      respectDnt: true,
+      consentMode: false,
+      events: { lead: true, booking: false },
+    },
+  );
+  assert.deepEqual(normalizeTracking(undefined), {});
+  assert.deepEqual(normalizeTracking({}), {});
+});
+
+test("normalizeTracking: anything that is not a vendor id is refused — these fields choose a script", () => {
+  const refused = (pixels: unknown) => assert.throws(() => normalizeTracking(pixels), AppError);
+  refused({ gtmId: "GTM-ABC1234&l=x" });
+  refused({ gtmId: "https://evil.example/gtm.js" });
+  refused({ gtmId: "gtm-abc1234" });
+  refused({ gtmId: "GTM-ABC1234\n<script>" });
+  refused({ gtmId: { $ne: "" } });
+  refused({ googleAnalyticsId: "UA-1/../x" });
+  refused({ googleAdsId: "AW-12" });
+  refused({ metaPixelId: "123abc" });
+  refused({ tiktokPixelId: "abc/def?x=1" });
+  refused({ snapchatPixelId: "id with spaces" });
+  refused({ clarityId: "a.b" });
+  refused("GTM-ABC1234");
+  refused(["GTM-ABC1234"]);
+});
+
+test("normalizeTracking: unknown keys never reach the stored settings", () => {
+  assert.deepEqual(normalizeTracking({ scriptUrl: "https://evil.example/x.js", $set: { a: 1 }, debug: true }), { debug: true });
+});

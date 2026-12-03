@@ -37,6 +37,8 @@ function localTime(iso: string, timeZone: string) {
   }
 }
 
+const MAX_UPCOMING_PER_PHONE = 2;
+
 export async function createBooking(input: Record<string, unknown>) {
   const phone = normalizePhone(input.phone, input.phoneCountry);
   if (!phone) throw new AppError(400, "INVALID_PHONE", "Please enter a valid phone number, including the country code.");
@@ -48,6 +50,11 @@ export async function createBooking(input: Record<string, unknown>) {
   if (!slot) throw new AppError(409, "SLOT_TAKEN", "That time was just taken — please pick another.");
 
   const now = new Date().toISOString();
+  // One person needs one call, perhaps a second. Without a ceiling a script
+  // with a single valid-looking number could take every free slot.
+  if ((await repos.bookings.countUpcomingForPhone(phone.e164, now)) >= MAX_UPCOMING_PER_PHONE) {
+    throw new AppError(409, "ALREADY_BOOKED", "You already have a call booked with us. Message us on WhatsApp if you need to change it.");
+  }
   const created = await repos.bookings.create({
     start: slot.start,
     end: slot.end,

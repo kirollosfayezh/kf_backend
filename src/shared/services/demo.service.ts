@@ -7,9 +7,16 @@ import { AppError } from "../errors/app-error.js";
  *
  * The page is arbitrary HTML and runs on the site's own domain, so it is never
  * trusted. `DEMO_CSP` puts it in a sandbox: the browser gives it an opaque
- * origin, so it cannot read the site's cookies or storage, and it may not send
- * anything anywhere — no fetch, no form posts. A page someone uploads with a
- * stolen dashboard login could still *show* anything, but could not collect it.
+ * origin, so it cannot read the site's cookies or storage (nor the
+ * dashboard's token, which lives on another origin altogether), and `fetch`,
+ * XHR and form posts are blocked.
+ *
+ * What the sandbox does NOT stop: a demo can still load images, styles and
+ * fonts from any https address, and open links and new windows. Each of those
+ * is a way to send data out. So a page uploaded with a stolen dashboard login
+ * could show a convincing fake form on this domain and collect what is typed
+ * into it. The defence against that is the dashboard login itself (two-step
+ * sign-in, short sessions) — not this policy.
  */
 
 /** Lower-case words joined by single hyphens, the same shape as a project slug. */

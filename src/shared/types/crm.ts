@@ -134,6 +134,8 @@ export type NotificationType =
   | "visitor"
   /** A tap on WhatsApp, the phone number or the email address — Telegram only. */
   | "contact_tap"
+  /** Sign-ins, failed attempts and changes to the account's own security. */
+  | "security"
   | "test";
 
 export interface AdminNotification extends Record<string, unknown> {

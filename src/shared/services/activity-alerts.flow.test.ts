@@ -19,18 +19,18 @@ test("analytics beacon: a new visit and a WhatsApp tap are sent to Telegram only
   t.mock.method(repos.visitors, "touch", async () => {});
   t.mock.method(repos.analytics, "record", async (events: unknown[]) => events.length);
   t.mock.method(repos.visitors, "get", async (vid: string) =>
-    vid === "v-back"
+    vid === "visitor-back-1"
       ? { visitorId: vid, sessions: 3, lastSeenAt: new Date(Date.now() - 2 * 3600_000).toISOString(), country: "SA", lastTouch: { gclid: "g", utmTerm: "شركة برمجة" } }
       : null,
   );
 
   await recordEvents(
     [
-      { type: "session", visitorId: "v-new", timezone: "Africa/Cairo", lang: "ar", touch: { gclid: "g1", utmTerm: "شركة تصميم مواقع", landingPath: "/ar/services/web-development" } },
-      { type: "pageview", visitorId: "v-new", path: "/ar/services/web-development", device: "mobile" },
-      { type: "session", visitorId: "v-back", timezone: "Asia/Riyadh" },
-      { type: "click", visitorId: "v-back", path: "/ar/saudi-arabia", label: "footer.whatsapp" },
-      { type: "click", visitorId: "v-back", path: "/ar/saudi-arabia", label: "hero.start-project" },
+      { type: "session", visitorId: "visitor-new-1", timezone: "Africa/Cairo", lang: "ar", touch: { gclid: "g1", utmTerm: "شركة تصميم مواقع", landingPath: "/ar/services/web-development" } },
+      { type: "pageview", visitorId: "visitor-new-1", path: "/ar/services/web-development", device: "mobile" },
+      { type: "session", visitorId: "visitor-back-1", timezone: "Asia/Riyadh" },
+      { type: "click", visitorId: "visitor-back-1", path: "/ar/saudi-arabia", label: "footer.whatsapp" },
+      { type: "click", visitorId: "visitor-back-1", path: "/ar/saudi-arabia", label: "hero.start-project" },
     ],
     { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1" },
   );
@@ -59,10 +59,10 @@ test("analytics beacon: crawlers and switched-off alerts send nothing", async (t
   t.mock.method(repos.analytics, "record", async (events: unknown[]) => events.length);
   t.mock.method(repos.visitors, "get", async () => null);
 
-  await recordEvents([{ type: "session", visitorId: "v-1" }, { type: "click", visitorId: "v-1", path: "/", label: "nav.phone" }], {
+  await recordEvents([{ type: "session", visitorId: "visitor-one-1" }, { type: "click", visitorId: "visitor-one-1", path: "/", label: "nav.phone" }], {
     userAgent: "Googlebot/2.1 (+http://www.google.com/bot.html)",
   });
-  await recordEvents([{ type: "session", visitorId: "v-2" }], { userAgent: "Mozilla/5.0 (Windows NT 10.0) Chrome/130" });
+  await recordEvents([{ type: "session", visitorId: "visitor-two-2" }], { userAgent: "Mozilla/5.0 (Windows NT 10.0) Chrome/130" });
   await new Promise((r) => setTimeout(r, 50));
   assert.deepEqual(sent, [], "bot ignored; visitor alerts switched off");
 });

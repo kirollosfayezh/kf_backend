@@ -1,4 +1,5 @@
 import type { Model } from "mongoose";
+import { safeSet } from "./safe-update.js";
 import type { SingletonRepository } from "../types.js";
 
 /** Generic MongoDB-backed repository for a single-document collection (e.g. site settings). */
@@ -26,7 +27,7 @@ export class MongoSingletonRepository<T extends Record<string, unknown>>
 
   async update(data: Partial<T>): Promise<T> {
     const doc = await this.model
-      .findOneAndUpdate({}, data, { new: true, upsert: true, setDefaultsOnInsert: true })
+      .findOneAndUpdate({}, { $set: safeSet(data) }, { new: true, upsert: true, setDefaultsOnInsert: true })
       .exec();
     return this.strip(doc);
   }

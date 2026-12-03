@@ -1,7 +1,7 @@
 import { repos } from "../../repositories/index.js";
 import { AppError } from "../errors/app-error.js";
 import { requestSiteRebuild } from "./deploy-hook.service.js";
-import type { BrandIdentity, BrandNames, SiteSettings, SocialLinks } from "../types/index.js";
+import type { BrandIdentity, BrandNames, SiteSettings, SocialLinks, TrackingSettings } from "../types/index.js";
 
 export function getSettings() {
   return repos.settings.get();
@@ -104,8 +104,58 @@ export function normalizeBrand(value: unknown): BrandIdentity {
   };
 }
 
+/**
+ * The shape each tracking id must have.
+ *
+ * These ids decide which third-party script every visitor's browser loads.
+ * The Tag Manager id is the sharp one: whoever can set it to a container of
+ * their own runs any script they like on the whole site. So a value is saved
+ * only when it looks like what the vendor issues — never a URL, a path, or
+ * markup. Blank clears a field.
+ */
+const TRACKING_IDS: Record<string, { pattern: RegExp; example: string }> = {
+  gtmId: { pattern: /^GTM-[A-Z0-9]{4,12}$/, example: "GTM-XXXXXXX" },
+  googleAnalyticsId: { pattern: /^G-[A-Z0-9]{4,16}$/, example: "G-XXXXXXXXXX" },
+  googleAdsId: { pattern: /^AW-\d{6,14}$/, example: "AW-123456789" },
+  googleAdsLabel: { pattern: /^[A-Za-z0-9_-]{4,64}$/, example: "AbC-D_efG-h12" },
+  metaPixelId: { pattern: /^\d{6,20}$/, example: "1234567890123456" },
+  tiktokPixelId: { pattern: /^[A-Za-z0-9]{8,40}$/, example: "CXXXXXXXXXXXXXXXXXXX" },
+  snapchatPixelId: { pattern: /^[A-Za-z0-9-]{8,40}$/, example: "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" },
+  linkedinPartnerId: { pattern: /^\d{4,12}$/, example: "1234567" },
+  linkedinConversionId: { pattern: /^\d{4,14}$/, example: "12345678" },
+  clarityId: { pattern: /^[A-Za-z0-9]{6,16}$/, example: "abcdefghij" },
+};
+const TRACKING_FLAGS = ["respectDnt", "consentMode", "debug"] as const;
+
+export function normalizeTracking(input: unknown): TrackingSettings {
+  if (input === undefined || input === null) return {};
+  if (typeof input !== "object" || Array.isArray(input)) throw AppError.badRequest("Tracking settings must be an object.");
+  const raw = input as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+
+  for (const [key, { pattern, example }] of Object.entries(TRACKING_IDS)) {
+    const value = raw[key];
+    if (value === undefined || value === null || value === "") continue;
+    if (typeof value !== "string" || !pattern.test(value.trim())) {
+      throw AppError.badRequest(`"${key}" does not look like a valid id (expected something like ${example}).`);
+    }
+    out[key] = value.trim();
+  }
+  for (const flag of TRACKING_FLAGS) if (flag in raw) out[flag] = Boolean(raw[flag]);
+  if (raw.events && typeof raw.events === "object" && !Array.isArray(raw.events)) {
+    out.events = Object.fromEntries(
+      Object.entries(raw.events as Record<string, unknown>)
+        .filter(([name]) => /^[A-Za-z0-9_]{1,40}$/.test(name))
+        .slice(0, 60)
+        .map(([name, on]) => [name, Boolean(on)])
+    );
+  }
+  return out as TrackingSettings;
+}
+
 export async function updateSettings(input: Partial<SiteSettings>) {
   const patch: Partial<SiteSettings> = { ...input };
+  if ("pixels" in input) patch.pixels = normalizeTracking(input.pixels);
   if (input.social && typeof input.social === "object") {
     const social: SocialLinks = { ...input.social };
     if ("x" in social) social.x = normalizeXHandle(social.x);

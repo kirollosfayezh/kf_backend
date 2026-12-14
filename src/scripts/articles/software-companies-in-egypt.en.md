@@ -2,7 +2,7 @@
 title: Software companies in Egypt: four types and how to choose
 summary: A guide that ranks nobody: the kinds of software company in Egypt, which suits which project, seven questions to ask before you sign and how to compare quotes.
 tag: Business Systems
-tags: software companies in Egypt, software company, software house, custom software, vendor selection, Egypt
+tags: software companies in Egypt, software company, software house, custom software, vendor selection, Egypt, IT companies in Egypt, IT companies in Cairo
 order: 106
 media: https://images.unsplash.com/photo-1774722066040-73d155ecf05f
 alt: The Nile in Cairo with residential and office towers along the bank
@@ -12,7 +12,7 @@ stats: 4|kinds of software company you will find in Egypt; 7|questions to ask be
 
 Software companies in Egypt come in four kinds: large firms that serve enterprises, small and mid-sized studios that many people call a "software house", marketing agencies that offer development on the side, and freelance developers. Which one you need depends on the size of your project and on how much support you want after delivery, not on a company's place in a "best software company" list.
 
-Last checked: 25 November 2026
+Last checked: 14 December 2026
 
 ## The kinds of software company in Egypt
 
@@ -22,6 +22,16 @@ Last checked: 25 November 2026
 - **Freelance developers.** The lowest cost for a small, well-defined job. The risk is continuity: who takes over if they get busy or stop?
 
 KF Tech Solutions is the second kind: an independent software studio in Cairo, founded in 2020, that builds websites, mobile apps and business systems.
+
+## IT companies in Egypt and Cairo: what the name covers
+
+Many people search for "IT companies in Egypt" or "IT companies in Cairo" when they mean a company that builds software. The name covers three different jobs, so check which one a company actually does:
+
+- **Software development:** websites, mobile apps and business systems built to your order. This is what this guide is about.
+- **IT support and networks:** computers, servers, cabling, cameras and maintenance contracts for an office.
+- **Licence resellers:** companies that sell and install ready-made software, such as accounting packages or Microsoft and Oracle licences.
+
+Some IT companies in Cairo do all three; most are strong in one. If you need a new system built, ask to see software they built themselves and can show you running, not only products they resell.
 
 ## Which kind suits your project
 
@@ -60,6 +70,10 @@ Many people search for a software company in Cairo, or in Nasr City, Maadi and N
 
 What matters is how fast they reply, how clear the contract is and whether one person is responsible for your project from the first call to launch.
 
+### Looking for a software company near you in Cairo?
+
+If you search for "software companies near me" from Nasr City, New Cairo, Maadi, Heliopolis, Sheikh Zayed or 6th of October, Google Maps shows the companies with an address close to you. Before you visit one, check three things on its listing: reviews from real clients that mention the project, a website that shows its own work, and how quickly it answers a message. A company across the city that passes all three is a better choice than one next door that does not.
+
 We are based in Cairo and work remotely with businesses across Egypt, as well as in [Saudi Arabia](/saudi-arabia), [the UAE](/uae) and the rest of the Gulf. If you are hiring from outside Egypt, there is a separate guide: [hiring an Egyptian software company from the Gulf](/blog/hire-egyptian-software-company-from-gulf).
 
 ## Frequently asked questions
@@ -79,6 +93,14 @@ A freelancer suits a small job with clear limits. If the project will run for ye
 ### How much does it cost to hire a software company in Egypt?
 
 It depends on scope: the number of screens, the systems the project connects to, the level of design and the support you need after launch. Our projects start from $200, and we send a written fixed-price quote after a free call.
+
+### What are the top 10 software companies in Egypt?
+
+Most "top 10 software companies in Egypt" lists are published by one of the companies on them, or rank whoever pays to appear. A shortlist of your own is more useful: pick three to five companies that have built something like your project, check their reviews on Google Maps, Clutch or GoodFirms, and send them all the same brief.
+
+### Are there IT companies in Cairo that build custom software?
+
+Yes. Many IT companies in Cairo build software to order alongside support and networking work, while software studios such as KF Tech Solutions do development only: websites, mobile apps, POS and business systems. Ask to see live work they built themselves.
 
 ### Does KF Tech Solutions work with companies outside Cairo?
 

@@ -21,15 +21,17 @@ export async function notify(input: {
   link?: string;
   contactId?: string;
   feed?: boolean;
+  /** A ready-made Telegram message (HTML) with link buttons, instead of title + body. */
+  telegram?: { html: string; buttons?: { text: string; url: string }[][] };
 }): Promise<void> {
   try {
-    const { feed = true, ...alert } = input;
+    const { feed = true, telegram, ...alert } = input;
     if (feed) {
       const n: AdminNotification = { ...alert, createdAt: new Date().toISOString() };
       const saved = await repos.notifications.create(n);
       emitToAdmins("admin:notification", saved);
     }
-    await sendTelegram(alert.type, alert.title, alert.body, alert.link).catch((err) =>
+    await sendTelegram(alert.type, alert.title, alert.body, alert.link, telegram).catch((err) =>
       console.error("Telegram alert failed:", err instanceof Error ? err.message : err)
     );
   } catch (err) {
@@ -55,11 +57,18 @@ const ICON: Record<NotificationType, string> = {
   test: "🔔",
 };
 
-async function sendTelegram(type: NotificationType, title: string, body?: string, link?: string): Promise<void> {
+async function sendTelegram(
+  type: NotificationType,
+  title: string,
+  body?: string,
+  link?: string,
+  custom?: { html: string; buttons?: { text: string; url: string }[][] },
+): Promise<void> {
   const { telegram } = await repos.crmSettings.get();
   if (!telegram?.enabled || !telegram.botToken || !telegram.chatId) return;
   if (type !== "test" && telegram.events?.[type] === false) return;
-  await telegramSend(telegram.botToken, telegram.chatId, formatTelegram(type, title, body, link));
+  if (custom) await telegramSend(telegram.botToken, telegram.chatId, custom.html, custom.buttons);
+  else await telegramSend(telegram.botToken, telegram.chatId, formatTelegram(type, title, body, link));
 }
 
 export function formatTelegram(type: NotificationType, title: string, body?: string, link?: string): string {
@@ -74,11 +83,22 @@ export function formatTelegram(type: NotificationType, title: string, body?: str
 }
 
 /** Bot API sendMessage. Throws with Telegram's own description on failure, for the "Send test" button. */
-export async function telegramSend(token: string, chatId: string, html: string): Promise<void> {
+export async function telegramSend(
+  token: string,
+  chatId: string,
+  html: string,
+  buttons?: { text: string; url: string }[][],
+): Promise<void> {
   const res = await fetch(`https://api.telegram.org/bot${encodeURIComponent(token)}/sendMessage`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ chat_id: chatId, text: html, parse_mode: "HTML", disable_web_page_preview: true }),
+    body: JSON.stringify({
+      chat_id: chatId,
+      text: html,
+      parse_mode: "HTML",
+      disable_web_page_preview: true,
+      ...(buttons?.length ? { reply_markup: { inline_keyboard: buttons } } : {}),
+    }),
     signal: AbortSignal.timeout(8000),
   });
   if (!res.ok) {

@@ -4,6 +4,7 @@ import { normalizePhone } from "../phone.js";
 import { countryFromTimezone } from "../tracking.js";
 import { addActivity, resolveContact } from "./contacts.service.js";
 import { notify } from "./notify.service.js";
+import { leadTelegram } from "./lead-alert.js";
 import type { ContactSource, Lead, LeadStatus } from "../types/index.js";
 
 export interface CreateLeadInput {
@@ -147,6 +148,7 @@ export async function createLead(input: CreateLeadInput) {
     body: [lead.projectType, lead.budget, lead.email, lead.phone].filter(Boolean).join(" · ") + `\n${lead.message}`,
     link: contactId ? `/contacts/${contactId}` : "/inbox",
     contactId,
+    telegram: leadTelegram({ ...lead, ...(contactId ? { contactId } : {}) }, contactId),
   });
   return contactId ? { ...saved, contactId } : saved;
 }

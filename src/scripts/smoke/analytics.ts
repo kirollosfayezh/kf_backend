@@ -23,6 +23,21 @@ export async function analyticsSection(ctx: Smoke) {
   });
   check("analytics beacon accepted (invalid events dropped)", beacon.status === 202 && beacon.body?.data?.written === 6, beacon);
 
+  // The neutral address the site uses (blockers drop "analytics/events"). Only
+  // an invalid event here, so the totals checked below stay the same.
+  const neutral = await call("/api/kfs", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ events: [{ type: "nonsense", path: "/", ts: Date.now() }] }),
+  });
+  // The handler answers (400 "No valid events"), not the 404 of an unknown route.
+  check("beacon handler also answers at the neutral /api/kfs address", neutral.status === 400 && /No valid events/.test(neutral.body?.message ?? ""), neutral);
+  const neutralPreflight = await fetch(`${base}/api/kfs`, {
+    method: "OPTIONS",
+    headers: { origin: "https://kf-site.example", "access-control-request-method": "POST", "access-control-request-headers": "content-type" },
+  });
+  check("neutral beacon preflight allows credentialed beacons", neutralPreflight.headers.get("access-control-allow-credentials") === "true", Object.fromEntries(neutralPreflight.headers));
+
   // `navigator.sendBeacon` is a credentialed request: without this header the
   // browser drops every beacon at preflight and analytics silently stays empty.
   const preflight = await fetch(`${base}/api/analytics/events`, {

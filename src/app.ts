@@ -5,7 +5,7 @@ import path from "node:path";
 import { publicContentRouter } from "./routes/public/content.routes.js";
 import { publicLeadsRouter } from "./routes/public/leads.routes.js";
 import { publicChatRouter } from "./routes/public/chat.routes.js";
-import { publicAnalyticsRouter } from "./routes/public/analytics.routes.js";
+import { publicAnalyticsRouter, receiveEvents } from "./routes/public/analytics.routes.js";
 import { publicIntegrationsRouter } from "./routes/public/integrations.routes.js";
 import { publicSeoRouter } from "./routes/public/seo.routes.js";
 import { publicTranslationsRouter } from "./routes/public/translations.routes.js";
@@ -145,6 +145,11 @@ api.use(
 );
 // Beacons arrive in batches and are cheap to write; the ceiling only stops floods.
 api.use("/analytics", analyticsRateLimit, publicAnalyticsRouter);
+// The same beacon at a neutral address. Ad blockers (and PageSpeed's test
+// browser) block any URL containing "analytics/events", which both dropped
+// those visitors from the stats and logged a console error that cost the
+// site its Best Practices 100. The old address stays for cached pages.
+api.post("/kfs", analyticsRateLimit, receiveEvents);
 // Machine-to-machine uploads, each proving itself with its own key (Google Ads search terms).
 api.use("/integrations", integrationsRateLimit, publicIntegrationsRouter);
 

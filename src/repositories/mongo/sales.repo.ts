@@ -1,4 +1,4 @@
-import type { FilterQuery } from "mongoose";
+import type { QueryFilter } from "mongoose";
 import { BookingModel, QuoteModel } from "../../models/sales.model.js";
 import type { Booking, Quote } from "../../shared/types/index.js";
 import type { WithId } from "../types.js";
@@ -22,11 +22,11 @@ export class QuoteRepository {
     return doc ? withId<Quote>(doc as never) : null;
   }
   async update(id: string, patch: Partial<Quote>): Promise<WithId<Quote> | null> {
-    const doc = await QuoteModel.findByIdAndUpdate(id, { $set: patch }, { new: true }).lean().exec().catch(() => null);
+    const doc = await QuoteModel.findByIdAndUpdate(id, { $set: patch }, { returnDocument: "after" }).lean().exec().catch(() => null);
     return doc ? withId<Quote>(doc as never) : null;
   }
   async list(filter: { status?: string; contactId?: string; limit: number }): Promise<WithId<Quote>[]> {
-    const where: FilterQuery<Quote> = {};
+    const where: QueryFilter<Quote> = {};
     if (filter.status) where.status = filter.status;
     if (filter.contactId) where.contactId = filter.contactId;
     const docs = await QuoteModel.find(where, { token: 1, number: 1, title: 1, contactId: 1, status: 1, total: 1, currency: 1, validUntil: 1, sentAt: 1, viewedAt: 1, acceptedAt: 1, createdAt: 1, updatedAt: 1, language: 1 })
@@ -54,7 +54,7 @@ export class BookingRepository {
     return doc ? withId<Booking>(doc as never) : null;
   }
   async update(id: string, patch: Partial<Booking>): Promise<WithId<Booking> | null> {
-    const doc = await BookingModel.findByIdAndUpdate(id, { $set: patch }, { new: true }).lean().exec().catch(() => null);
+    const doc = await BookingModel.findByIdAndUpdate(id, { $set: patch }, { returnDocument: "after" }).lean().exec().catch(() => null);
     return doc ? withId<Booking>(doc as never) : null;
   }
   /** Confirmed bookings overlapping a window — what makes a slot busy. */
@@ -67,7 +67,7 @@ export class BookingRepository {
     return docs.map((d) => withId<Booking>(d as never));
   }
   async list(filter: { from?: string; to?: string; status?: string; contactId?: string; limit: number }): Promise<WithId<Booking>[]> {
-    const where: FilterQuery<Booking> = {};
+    const where: QueryFilter<Booking> = {};
     if (filter.from || filter.to) where.start = { ...(filter.from ? { $gte: filter.from } : {}), ...(filter.to ? { $lt: filter.to } : {}) };
     if (filter.status) where.status = filter.status;
     if (filter.contactId) where.contactId = filter.contactId;

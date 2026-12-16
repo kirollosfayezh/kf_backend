@@ -15,7 +15,7 @@ export class TranslationRepository {
     const doc = await TranslationModel.findOneAndUpdate(
       { key },
       { $set: { ...patch, key } },
-      { new: true, upsert: true, setDefaultsOnInsert: true },
+      { returnDocument: "after", upsert: true, setDefaultsOnInsert: true },
     )
       .lean<TranslationOverride & { _id?: unknown }>()
       .exec();

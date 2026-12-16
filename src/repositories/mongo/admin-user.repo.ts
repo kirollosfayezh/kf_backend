@@ -43,7 +43,7 @@ export class AdminUserRepository extends MongoRepository<AdminUser> {
 
   /** Invalidates every token issued so far; returns the new version. */
   async bumpTokenVersion(id: string): Promise<number> {
-    const doc = await AdminUserModel.findByIdAndUpdate(id, { $inc: { tokenVersion: 1 } }, { new: true }).exec();
+    const doc = await AdminUserModel.findByIdAndUpdate(id, { $inc: { tokenVersion: 1 } }, { returnDocument: "after" }).exec();
     if (!doc) throw new Error(`Admin user not found: ${id}`);
     return (doc.get("tokenVersion") as number | undefined) ?? 0;
   }

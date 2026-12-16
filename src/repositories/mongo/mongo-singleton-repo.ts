@@ -27,7 +27,7 @@ export class MongoSingletonRepository<T extends Record<string, unknown>>
 
   async update(data: Partial<T>): Promise<T> {
     const doc = await this.model
-      .findOneAndUpdate({}, { $set: safeSet(data) }, { new: true, upsert: true, setDefaultsOnInsert: true })
+      .findOneAndUpdate({}, { $set: safeSet(data) }, { returnDocument: "after", upsert: true, setDefaultsOnInsert: true })
       .exec();
     return this.strip(doc);
   }

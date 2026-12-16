@@ -55,7 +55,7 @@ export class CrmSettingsRepository {
 
   /** Atomic next value of a named sequence. */
   async nextSeq(name: string): Promise<number> {
-    const doc = await CounterModel.findOneAndUpdate({ _id: name }, { $inc: { seq: 1 } }, { new: true, upsert: true }).lean().exec();
+    const doc = await CounterModel.findOneAndUpdate({ _id: name }, { $inc: { seq: 1 } }, { returnDocument: "after", upsert: true }).lean().exec();
     return doc!.seq;
   }
 }

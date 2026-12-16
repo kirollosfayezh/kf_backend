@@ -42,7 +42,7 @@ export class SeoRepository {
     const doc = await SeoPageModel.findOneAndUpdate(
       { key },
       { $set: { ...patch, key } },
-      { new: true, upsert: true, setDefaultsOnInsert: true },
+      { returnDocument: "after", upsert: true, setDefaultsOnInsert: true },
     )
       .lean<SeoPage & { _id?: unknown }>()
       .exec();

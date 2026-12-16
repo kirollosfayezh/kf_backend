@@ -50,7 +50,7 @@ export class ChatRepository {
     if (meta.contact !== undefined) update["visitorMeta.contact"] = meta.contact;
 
     const doc = await ChatThreadModel.findOneAndUpdate({ visitorId }, update, {
-      new: true,
+      returnDocument: "after",
     }).exec();
     return plain<ChatThread>(doc!);
   }
@@ -77,7 +77,7 @@ export class ChatRepository {
     const update: Record<string, string> = { phone, "visitorMeta.contact": phone };
     if (phoneCountry) update.phoneCountry = phoneCountry;
     if (name) update["visitorMeta.name"] = name;
-    const doc = await ChatThreadModel.findOneAndUpdate({ visitorId }, update, { new: true }).exec();
+    const doc = await ChatThreadModel.findOneAndUpdate({ visitorId }, update, { returnDocument: "after" }).exec();
     return plain<ChatThread>(doc!);
   }
 

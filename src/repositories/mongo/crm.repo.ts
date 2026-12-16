@@ -1,4 +1,4 @@
-import type { FilterQuery } from "mongoose";
+import type { QueryFilter } from "mongoose";
 import { VisitorModel, ConsentRecordModel } from "../../models/visitor.model.js";
 import { ActivityModel, ContactModel } from "../../models/contact.model.js";
 import { AnalyticsModel } from "../../models/analytics.model.js";
@@ -95,7 +95,7 @@ export class VisitorRepository {
   }
 
   async list(filter: { identified?: boolean; consent?: string; q?: string; since?: string; limit: number }): Promise<WithId<Visitor>[]> {
-    const where: FilterQuery<Visitor> = {};
+    const where: QueryFilter<Visitor> = {};
     if (filter.identified === true) where.contactId = { $exists: true, $ne: null };
     if (filter.identified === false) where.contactId = { $exists: false };
     if (filter.consent === "none") where["consent.status"] = { $exists: false };
@@ -151,7 +151,7 @@ export class ConsentRepository {
   }
 
   async list(filter: { status?: string; visitorId?: string; limit: number }): Promise<WithId<ConsentRecord>[]> {
-    const where: FilterQuery<ConsentRecord> = {};
+    const where: QueryFilter<ConsentRecord> = {};
     if (filter.status) where.status = filter.status;
     if (filter.visitorId) where.visitorId = filter.visitorId;
     const docs = await ConsentRecordModel.find(where).sort({ at: -1 }).limit(filter.limit).lean().exec();
@@ -184,7 +184,7 @@ export class ConsentRepository {
 
 export class ContactRepository {
   async findByIdentity(phone?: string, email?: string): Promise<WithId<Contact>[]> {
-    const or: FilterQuery<Contact>[] = [];
+    const or: QueryFilter<Contact>[] = [];
     if (phone) or.push({ phones: phone });
     if (email) or.push({ emails: email });
     if (!or.length) return [];
@@ -210,12 +210,12 @@ export class ContactRepository {
   async update(id: string, patch: Partial<Contact>, unset: string[] = []): Promise<WithId<Contact> | null> {
     const update: Record<string, unknown> = { $set: patch };
     if (unset.length) update.$unset = Object.fromEntries(unset.map((k) => [k, 1]));
-    const doc = await ContactModel.findByIdAndUpdate(id, update, { new: true }).lean().exec().catch(() => null);
+    const doc = await ContactModel.findByIdAndUpdate(id, update, { returnDocument: "after" }).lean().exec().catch(() => null);
     return doc ? withId<Contact>(doc as never) : null;
   }
 
   async list(filter: { q?: string; stage?: string; source?: string; limit: number }): Promise<WithId<Contact>[]> {
-    const where: FilterQuery<Contact> = {};
+    const where: QueryFilter<Contact> = {};
     if (filter.stage) where.stage = filter.stage;
     if (filter.source) where.sources = filter.source;
     if (filter.q) {

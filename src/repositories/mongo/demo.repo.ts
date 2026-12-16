@@ -32,7 +32,7 @@ export class DemoRepository {
     const doc = await DemoModel.findOneAndUpdate(
       { slug },
       { $set: { html, size: Buffer.byteLength(html), updatedAt: now }, $setOnInsert: { slug, createdAt: now } },
-      { upsert: true, new: true, projection: { html: 0 } }
+      { upsert: true, returnDocument: "after", projection: { html: 0 } }
     )
       .lean()
       .exec();

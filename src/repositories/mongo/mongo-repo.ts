@@ -41,7 +41,7 @@ export class MongoRepository<T extends Record<string, unknown>> implements Repos
   }
 
   async update(id: string, data: Partial<T>): Promise<WithId<T>> {
-    const doc = await this.model.findByIdAndUpdate(id, { $set: safeSet(data) }, { new: true }).exec();
+    const doc = await this.model.findByIdAndUpdate(id, { $set: safeSet(data) }, { returnDocument: "after" }).exec();
     if (!doc) throw new Error(`Document not found: ${id}`);
     return toPlain<T>(doc);
   }

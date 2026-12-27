@@ -110,3 +110,61 @@ export const integrationsRateLimit = rateLimit({
   legacyHeaders: false,
   handler: limitReached,
 });
+
+/**
+ * The public reads had no ceiling at all, so one address in a loop could keep
+ * the database (or the photo bucket) busy for as long as it liked. Each kind
+ * gets its own counter, so a page full of photos cannot use up the allowance
+ * its text needs. The numbers are high on purpose: a mobile carrier can put
+ * many phones behind one address, and these are there for loops, not readers.
+ */
+const readLimit = (limit: number) =>
+  rateLimit({ windowMs: 60 * 1000, limit, standardHeaders: true, legacyHeaders: false, handler: limitReached });
+
+/** Site content, SEO defaults and translations: about a dozen requests a page view. */
+export const publicReadRateLimit = readLimit(300);
+/** Stored photos. A gallery page asks for dozens at once; browsers then keep them for a year. */
+export const publicFilesRateLimit = readLimit(600);
+/**
+ * Demo pages. Visitors reach these through the site, whose proxy is the
+ * address seen here, so this counter is shared by everyone it forwards; the
+ * site's own per-visitor page limit is what bounds one person there.
+ */
+export const publicDemosRateLimit = readLimit(240);
+
+/**
+ * Reel likes, reads and writes together. The site asks for the counts once a
+ * visit and sends one request per like, so sixty a minute is far more than a
+ * person produces.
+ */
+export const reelsRateLimit = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: limitReached,
+});
+
+/**
+ * Likes themselves. There are no accounts, so nothing stops a script from
+ * inventing a new browser id for every request: what bounds it is how many
+ * likes one address may send. Twenty a minute and a hundred and fifty a day
+ * is every reel on the site liked, unliked and liked again by one person.
+ */
+export const reelLikeWriteRateLimit = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: (req) => req.method !== "POST",
+  handler: limitReached,
+});
+
+export const reelLikeDailyRateLimit = rateLimit({
+  windowMs: 24 * 60 * 60 * 1000,
+  limit: 150,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: (req) => req.method !== "POST",
+  handler: limitReached,
+});

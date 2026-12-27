@@ -5,7 +5,7 @@ import { errorHandler, notFoundHandler } from "../shared/middleware/error-handle
 
 /**
  * Mounts one router behind the same JSON parser and error handler as `app.ts`,
- * on an ephemeral port, and returns a `post` helper. Mounting the router alone
+ * on an ephemeral port, and returns `get` and `post` helpers. Mounting the router alone
  * (rather than importing the whole app) keeps rate limits and unrelated
  * routes out of the unit under test.
  */
@@ -21,6 +21,14 @@ export async function serveRouter(t: TestContext, path: string, router: Router) 
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 
   return {
+    async get(route: string) {
+      const res = await fetch(`${base}${route}`);
+      return {
+        status: res.status,
+        headers: res.headers,
+        body: (await res.json()) as { success: boolean; data: unknown; errors: { code: string; message: string }[] },
+      };
+    },
     async post(route: string, body: unknown) {
       const res = await fetch(`${base}${route}`, {
         method: "POST",

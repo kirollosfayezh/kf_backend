@@ -2,7 +2,7 @@
  * End-to-end smoke test against a throwaway in-memory MongoDB.
  * Exercises auth, content, SEO overrides, leads, settings, the full realtime chat
  * round-trip, the CRM cycle (visitor → consent → lead/chat → contact → quote →
- * booking → alerts) and the newsletter. Each area lives in ./smoke/<area>.ts and
+ * booking → alerts), the newsletter and the reel likes. Each area lives in ./smoke/<area>.ts and
  * runs in order against one server and database; later sections rely on state
  * the earlier ones leave behind.
  * Usage: npm run smoke-test
@@ -22,6 +22,7 @@ import { newsletterSection } from "./smoke/newsletter.js";
 import { abuseSection } from "./smoke/abuse.js";
 import { demosSection } from "./smoke/demos.js";
 import { adsSection } from "./smoke/ads.js";
+import { reelsSection } from "./smoke/reels.js";
 import { securitySection } from "./smoke/security.js";
 
 async function main() {
@@ -103,6 +104,7 @@ async function main() {
   await newsletterSection(ctx);
   await demosSection(ctx);
   await adsSection(ctx);
+  await reelsSection(ctx);
   await abuseSection(ctx);
   // Last of all: it ends by cancelling the admin token the other sections share.
   await securitySection(ctx);

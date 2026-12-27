@@ -47,6 +47,13 @@ export const newsletterBodySchema = z.object({
   website: z.unknown().optional(),
 });
 
+/** A like on a reel. The service validates each field and answers 400 itself. */
+export const reelLikeBodySchema = z.object({
+  slug: z.unknown().optional(),
+  device: z.unknown().optional(),
+  liked: z.unknown().optional(),
+});
+
 /**
  * The form renders a `website` field no person can see, so a filled-in value
  * is a bot.

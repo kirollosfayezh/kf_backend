@@ -27,6 +27,7 @@ import {
 } from "./routes/admin/sales.routes.js";
 import { publicBookingsRouter, publicQuotesRouter } from "./routes/public/sales.routes.js";
 import { publicNewsletterRouter } from "./routes/public/newsletter.routes.js";
+import { publicReelsRouter } from "./routes/public/reels.routes.js";
 import { adminNewsletterRouter } from "./routes/admin/newsletter.routes.js";
 import { adminDemosRouter } from "./routes/admin/demos.routes.js";
 import { adminDiagnosticsRouter } from "./routes/admin/diagnostics.routes.js";
@@ -40,6 +41,12 @@ import {
   leadsRateLimit,
   loginRateLimit,
   newsletterRateLimit,
+  publicDemosRateLimit,
+  publicFilesRateLimit,
+  publicReadRateLimit,
+  reelLikeDailyRateLimit,
+  reelLikeWriteRateLimit,
+  reelsRateLimit,
   salesRateLimit,
 } from "./shared/middleware/rate-limit.js";
 import { errorHandler, notFoundHandler } from "./shared/middleware/error-handler.js";
@@ -74,7 +81,7 @@ if (!env.isProduction) app.use("/uploads", express.static(path.resolve("uploads"
 // Photos in the R2 bucket, served through the API while the bucket has no
 // working public address (see publicUrlWorks in media.service.ts). Keys never
 // change content (a new upload is a new key), so they cache for a year.
-app.get("/files/*key", async (req, res) => {
+app.get("/files/*key", publicFilesRateLimit, async (req, res) => {
   const key = ([] as string[]).concat((req.params as { key: string | string[] }).key).join("/");
   if (!SERVABLE_KEY.test(key)) {
     res.status(404).end();
@@ -105,6 +112,7 @@ app.get("/files/*key", async (req, res) => {
 // replaces helmet's, since a demo needs inline scripts and outside photos.
 app.get(
   "/demos/:slug",
+  publicDemosRateLimit,
   asyncHandler(async (req, res) => {
     const page = await renderDemo(String(req.params.slug));
     res.setHeader("Content-Security-Policy", DEMO_CSP);
@@ -124,10 +132,13 @@ api.get("/healthz", (_req, res) => {
   res.json({ ok: true, service: "kf-api" });
 });
 
-// Public (site). Reads are unlimited; the unauthenticated writes are throttled.
-api.use("/content", publicContentRouter);
-api.use("/seo", publicSeoRouter);
-api.use("/translations", publicTranslationsRouter);
+// Public (site). Reads share one generous ceiling per address (a loop, not a
+// reader, reaches it); the unauthenticated writes each have a tight one.
+api.use("/content", publicReadRateLimit, publicContentRouter);
+api.use("/seo", publicReadRateLimit, publicSeoRouter);
+api.use("/translations", publicReadRateLimit, publicTranslationsRouter);
+// Likes on the site's reels: no accounts, so the limits are the protection.
+api.use("/reels", reelsRateLimit, reelLikeWriteRateLimit, reelLikeDailyRateLimit, publicReelsRouter);
 api.use("/quotes", salesRateLimit, publicQuotesRouter);
 api.use("/bookings", salesRateLimit, bookingsRateLimit, publicBookingsRouter);
 api.use("/leads", leadsRateLimit, publicLeadsRouter);
